@@ -43,7 +43,8 @@ Product (decided 2026-11-22): a public Streamlit app. Users enter an FPL team ID
 - [x] Read-only team sync: `src/fpl_sync.py` (squad, selling prices, bank, free transfers, chips from a team ID; pure `reconstruct_*` functions tested offline).
 - [x] Published data: the daily job runs `src/publish.py` and uploads the app's tables to the `data-latest` GitHub release; `src/app_data.load_table` reads local files on a laptop, the release when hosted. Loaders in `src/` go through it.
 - [x] Transfer planner: `src/planner.py` (`python src/planner.py <team ID> [--no-hits] [--lock NAME..] [--ban NAME..]`): squad/money/free-transfer flow, −4 hits, top 3 options by no-good cuts, ~120-player candidate pool; independent replay checker `check_transfer_plan`, tests in `tests/test_planner.py`.
-- [ ] Streamlit app (`app/`), next after the minutes model.
+- [x] Website: Streamlit `app/` (`streamlit run app/streamlit_app.py`), 5 pages in `app/views/` (how it works, track record vs FPL, player xP breakdown, wildcard, plan my transfers); `tests/test_app.py` renders each page headless. `src/track_record.py` (last step of `build_all`) scores v1 vs point-in-time `ep_next` vs last-5 per finished GW: GW6–14 Spearman 0.790 vs 0.764, 9/9 (DECISIONS 2026-12-09).
+- [ ] Host it: Streamlit Community Cloud (the user deploys from their GitHub sign-in), then link it from README.md.
 
 Phase 1 (after the gate):
 
@@ -75,6 +76,8 @@ fpl-engine/
 ├── src/fpl_sync.py                  read-only team import by FPL team ID (squad, selling prices, FTs)
 ├── src/publish.py                   app tables -> publish/ -> data-latest release (daily job)
 ├── src/app_data.py                  load_table: local data/processed/ or the release when hosted
+├── src/track_record.py              per finished GW: v1 vs FPL ep_next vs last-5 (the website's track record)
+├── app/streamlit_app.py             the website (Streamlit); pages in app/views/, shared loaders in app/common.py
 ├── scoring.yaml                     FPL 2026/27 points per event (checked against the rules page)
 ├── tests/                           pytest: synthetic tests (incl. leakage) + real-data checks
 ├── notebooks/                       exploration only
@@ -101,7 +104,7 @@ fpl-engine/
 - **Storage:** Parquet + DuckDB for processed tables.
 - **Keys:** join seasons on `player_code` / `team_code` (FPL's stable `code`), never on `element` or team `id` (renumbered every season).
 - **Scripts and tests run from the project root:** `python src/build_all.py`, then `pytest -q`. A local git hook (`.git/hooks/post-merge`, not versioned) runs `build_all.py` automatically after any `git pull` that brings new `data/raw/` or `src/` changes; on a fresh clone, recreate it.
-- **Tools planned:** pandas, DuckDB, scikit-learn / LightGBM, statsmodels, PuLP (HiGHS/CBC solver), Streamlit.
+- **Tools planned:** pandas, DuckDB, scikit-learn / LightGBM, statsmodels, PuLP (HiGHS/CBC solver), Streamlit (pinned 1.68.0: older versions downgrade pandas to 2.x).
 
 ## FPL API endpoints (base: https://fantasy.premierleague.com/api/)
 

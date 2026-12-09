@@ -14,12 +14,12 @@ Run from the project root: python src/diagnose_spearman.py
 """
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from build_player_match import CURRENT_SEASON
 from evaluate_components import KEYS, actual_components, last5_baseline, within_position_spearman
 from predict_components import COMPONENTS, MIN_WINDOW, load_scoring, predict_fixtures, to_gameweeks
+from track_record import gap_interval, per_gameweek, scored_rows
 
 PROCESSED = Path("data/processed")
 
@@ -87,22 +87,14 @@ def main() -> None:
     report(rows, "fpl_xp", "FPL fpl_xp (capture time unknown)")
     print()
 
-    # ---- 3. point-in-time FPL
-    r = pg[(pg["season"] == CURRENT_SEASON) & (pg["n_fixtures"] > 0)
-           & pg["snap_ep_next"].notna() & pg["last5"].notna()]
-    r = r[KEYS + ["position", "minutes", "total_points", "snap_ep_next", "last5"]].merge(
-        v1(pf).rename(columns={"xp": "v1"}), on=KEYS)
+    # ---- 3. point-in-time FPL (the same rows and numbers as src/track_record.py)
+    r = scored_rows(pf, pg, gameweeks, scoring)
     print(f"3. {CURRENT_SEASON}, point-in-time ep_next: {len(r):,} rows, GW {r['gw'].min()}-{r['gw'].max()}")
     for col in ["last5", "v1", "snap_ep_next"]:
         report(r, col, col)
-    per_gw = pd.Series({gw: within_position_spearman(d, "v1") - within_position_spearman(d, "snap_ep_next")
-                        for gw, d in r.groupby("gw")})
-    rng = np.random.default_rng(0)
-    boot = [rng.choice(per_gw.to_numpy(), len(per_gw)).mean() for _ in range(10_000)]
-    print(f"  v1 - ep_next per GW: {per_gw.round(3).to_dict()}")
-    print(f"  mean {per_gw.mean():+.3f}, {(per_gw > 0).sum()}/{len(per_gw)} GWs positive, "
-          f"bootstrap over GWs 95% CI [{np.percentile(boot, 2.5):+.3f}, {np.percentile(boot, 97.5):+.3f}]")
-
+    g = gap_interval(per_gameweek(r))
+    print(f"  v1 - ep_next mean {g['mean']:+.3f}, {g['wins']}/{g['gws']} GWs positive, "
+          f"bootstrap over GWs 95% CI [{g['low']:+.3f}, {g['high']:+.3f}]")
 
 if __name__ == "__main__":
     main()
