@@ -42,6 +42,7 @@ def player_info() -> pd.DataFrame:
     info = info.join(players["web_name"]).join(
         prices[["now_cost", "news", "selected_by_percent", "status", "chance_of_playing_next_round"]], how="inner")
     info["club"] = info["team_code"].map(clubs)
+    info["selected_by_percent"] = pd.to_numeric(info["selected_by_percent"], errors="coerce")
     info["price"] = info["now_cost"] / 10
     return info.drop(columns="now_cost")
 
@@ -54,6 +55,26 @@ def fixture_labels(gw: int) -> dict:
     week = xp[xp["gw"] == gw]
     return {p: " + ".join(f"{clubs.get(o, o)} ({'H' if h else 'A'})" for o, h in zip(opp, home)) or "no match"
             for p, opp, home in zip(week["player_code"], week["opponent"], week["home"])}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def player_outlook() -> dict:
+    """player_code -> what the pitch's hover card shows: xP and opponent for each of
+    the next 6 gameweeks, P(plays) next gameweek, and this week's 3 biggest components."""
+    xp = table("xp_components").sort_values("gw")
+    clubs = club_names()
+    first = xp["gw"].min()
+    out = {}
+    for code, rows in xp.groupby("player_code"):
+        weeks = [(int(r.gw), float(r.xp),
+                  " + ".join(f"{clubs.get(o, o)} {'H' if h else 'A'}" for o, h in zip(r.opponent, r.home)) or "none")
+                 for r in rows.itertuples()]
+        now = rows[rows["gw"] == first]
+        parts = now[list(COMPONENTS)].sum() if len(now) else pd.Series(dtype=float)
+        top = [(COMPONENTS[c], float(v)) for c, v in parts.sort_values(ascending=False).items() if v > 0.05][:3]
+        out[int(code)] = {"weeks": weeks, "p_play": float(now["p_play"].iloc[0]) if len(now) else 0.0,
+                          "top": top}
+    return out
 
 
 @st.cache_data(ttl=3600, show_spinner=False)

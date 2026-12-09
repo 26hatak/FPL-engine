@@ -1,5 +1,22 @@
+# Site theme. Fonts load from Google Fonts in the visitor's browser.
+# Barlow Condensed (headings) reads like kit numbers and stadium signage; Barlow for text.
 [theme]
-primaryColor = "#2f7d4f"
+base = "light"
+primaryColor = "#1F7A4D"
+backgroundColor = "#F5F7F6"
+secondaryBackgroundColor = "#E8EEEB"
+textColor = "#14213D"
+linkColor = "#1F7A4D"
+borderColor = "#D3DCD8"
+showWidgetBorder = true
+baseRadius = "0.5rem"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Barlow Condensed:https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap, sans-serif"
+headingFontWeights = [700, 700, 700, 600, 600, 600]
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[client]
+toolbarMode = "minimal"
 
 [server]
 headless = true

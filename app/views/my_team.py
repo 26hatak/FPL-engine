@@ -11,10 +11,9 @@ from wildcard import load_inputs
 
 st.title("Plan my transfers")
 st.markdown(
-    "Enter your FPL team ID (the number in your team's URL, e.g. "
-    "`fantasy.premierleague.com/entry/`**`1234567`**`/event/14`). The squad, selling prices, bank "
-    "and free transfers are rebuilt from public data: **read-only, no password**. You make the moves "
-    "in the FPL app yourself.")
+    "Enter your FPL team ID and get the three best transfer plans for the next six gameweeks, with your "
+    "team drawn before and after. Your squad, selling prices, bank and free transfers are read from FPL's "
+    "public data: **read-only, no password**. You make the moves in the FPL app yourself.")
 
 
 @st.cache_data(ttl=3600, show_spinner="Importing your team from FPL…")
@@ -34,9 +33,20 @@ def plans(entry_id, horizon, n_options, no_hits, lock, ban):
                          max_hits=0 if no_hits else None, lock=lock, ban=ban)
 
 
-raw = st.text_input("Team ID or team URL", placeholder="e.g. 1234567")
+form_col, help_col = st.columns([2, 3], gap="large")
+with form_col:
+    with st.form("team_form", border=False):
+        raw = st.text_input("Team ID or team URL", placeholder="e.g. 1234567")
+        st.form_submit_button("Import my team", type="primary", icon=":material/download:")
+with help_col:
+    st.markdown(
+        "**Where to find your team ID**\n\n"
+        "1. Open the FPL website and go to **Points**.\n"
+        "2. Copy the address: `fantasy.premierleague.com/entry/`**`1234567`**`/event/14`.\n"
+        "3. Paste the whole address or just the number.")
 match = re.search(r"entry/(\d+)", raw) or re.fullmatch(r"\s*(\d+)\s*", raw)
 if not raw:
+    footer()
     st.stop()
 if not match:
     st.error("That doesn't look like a team ID: paste the number, or the URL of your team's points page.")
@@ -119,7 +129,8 @@ def show_team(plan, title, subtitle, new=()):
     xi = plan.starters[now]
     bench = sorted((p for p in plan.squads[now] if p not in xi),
                    key=lambda p: (pool.at[p, "position"] != "GK", -xp.at[p, now]))
-    pitch(xi, bench, plan.captain[now], info, sub=sub, new=set(new), title=title, subtitle=subtitle)
+    pitch(xi, bench, plan.captain[now], info, sub=sub, new=set(new), title=title, subtitle=subtitle,
+          key="team_pitch")
 
 
 def week_xp(plan):
@@ -131,7 +142,7 @@ choice = st.radio("Show", ["Current team"] + [f"Option {k}: {g:+.1f} xP" for k, 
 left, right = st.columns([3, 2], gap="large")
 if choice == "Current team":
     with left:
-        show_team(result.current, f"{t.team_name} · GW{now} as it stands",
+        show_team(result.current, f"{t.team_name}, GW{now} as it stands",
                   f"{week_xp(result.current):.1f} xP this week (best XI, captain doubled)")
     with right:
         st.markdown("**No transfers.** This is the model's best XI and captain from your current 15. "
@@ -140,7 +151,7 @@ else:
     k = int(choice.split()[1].rstrip(":"))
     opt, gain = result.options[k - 1], result.gains[k - 1]
     with left:
-        show_team(opt, f"Option {k} · GW{now}", f"{week_xp(opt):.1f} xP this week · "
+        show_team(opt, f"Option {k}, GW{now}", f"{week_xp(opt):.1f} xP this week, "
                   f"{gain:+.1f} xP over GW{gws[0]}–{gws[-1]}", new=opt.buys[now])
     with right:
         moves = pair_moves(opt, now, pool)
@@ -154,7 +165,7 @@ else:
                 for o, i in moves]), hide_index=True, width="stretch")
         else:
             st.markdown(f"**This week (GW{now}):** no transfer. Roll it to next week.")
-        st.markdown(f"**Bank after:** £{opt.bank[now] / 10:.1f}m · **free transfers used:** "
+        st.markdown(f"**Bank after:** £{opt.bank[now] / 10:.1f}m. **Free transfers used:** "
                     f"{len(opt.buys[now]) - opt.hits[now]} of {opt.free_transfers[now]}")
         later = [f"GW{g}: " + ", ".join(f"{label[o]} → {label[i]}" for o, i in pair_moves(opt, g, pool))
                  + (f" (−{HIT_COST * opt.hits[g]})" if opt.hits[g] else "")

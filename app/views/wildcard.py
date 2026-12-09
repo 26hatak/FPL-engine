@@ -1,7 +1,7 @@
-import altair as alt
 import pandas as pd
 import streamlit as st
 from common import POSITIONS, club_names, fixture_labels, footer, player_info, wildcard_inputs, wildcard_plan
+from charts import budget_curve
 from pitch import pitch
 
 from wildcard import greedy_wildcard, score_plan
@@ -32,8 +32,9 @@ left, right = st.columns([3, 2], gap="large")
 with left:
     pitch(xi, bench, plan.captain[gw], info,
           sub={p: f"{xp.at[p, gw]:.1f} xP|{fixtures.get(p, '')}" for p in plan.squad},
-          title=f"GW{gw} · {formation}",
-          subtitle=f"{xp.loc[xi, gw].sum() + xp.at[plan.captain[gw], gw]:.1f} xP this week (captain doubled)")
+          title=f"GW{gw}, {formation}",
+          subtitle=f"{xp.loc[xi, gw].sum() + xp.at[plan.captain[gw], gw]:.1f} xP this week with the captain's "
+                   "points doubled.", key="wildcard_pitch")
 with right:
     m1, m2 = st.columns(2)
     m1.metric("Objective", f"{objective:.1f}", "discounted xP, 6 GWs", delta_color="off")
@@ -69,9 +70,7 @@ with st.expander("What is an extra £1m worth? (the budget's shadow price)"):
     budgets = [90.0, 92.5, 95.0, 97.5, 100.0, 102.5, 105.0]
     curve = pd.DataFrame({"Budget (£m)": budgets,
                           "Objective": [wildcard_plan(int(b * 10), source)[1] for b in budgets]})
-    st.altair_chart(alt.Chart(curve).mark_line(point=True).encode(
-        x=alt.X("Budget (£m):Q", scale=alt.Scale(zero=False)),
-        y=alt.Y("Objective:Q", scale=alt.Scale(zero=False))).properties(height=260), width="stretch")
+    st.altair_chart(budget_curve(curve, budget), width="stretch", theme=None)
     per_m = (curve["Objective"].iloc[-1] - curve["Objective"].iloc[-3]) / (budgets[-1] - budgets[-3])
     st.markdown(
         "Re-solving at different budgets shows how much xP more money buys. In real FPL money is "
