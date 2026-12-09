@@ -2,6 +2,18 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-09 (math page): "Where the numbers come from"
+
+**Why:** in an interview, "how is xP calculated?" is the first question. A page that answers it with the real formulas, and a worked example a person can check by hand, beats explaining it from memory.
+
+**What:** `app/views/the_math.py` ("The math" in the top nav, `/math`), four tabs:
+- **Expected points:** the nine-part sum in LaTeX, then a worked example. Pick any player and five of the nine parts are recomputed from his published drivers, with his numbers substituted, and checked against the stored prediction (✓). The other four need inputs the site doesn't publish, so they're shown as values.
+- **The drivers:** minutes, empirical-Bayes shrinkage (the formula, the measured m table, and an interactive curve: how fast a hot streak earns trust), fixture strength with home advantage, Poisson clean sheets with an interactive λ chart, E[⌊X/k⌋] for saves and goals conceded, DefCon, bonus, cards.
+- **The optimizers:** the wildcard MILP (objective and every constraint), the transfer planner's squad, money and free-transfer flows, selling price, no-good cuts.
+- **Measuring it:** within-position Spearman, MAE, the bootstrap over gameweeks, and the walk-forward / leakage tests.
+
+**Guard:** `tests/test_app.py::test_math_page_formulas_match_the_model` recomputes those five parts for every single-fixture player from the published drivers and requires them to match the model to 1e-6. If the model changes and the page's formulas don't, the daily job fails. Named `the_math.py`, not `math.py`, so it can never shadow Python's `math` module.
+
 ## 2026-12-09 (latest): hover and click on players, a site theme, charts that show the gap
 
 **Hover and click.** Hovering over a player on any pitch opens a card with his price, ownership, chance of playing, six weeks of xP with opponents, and this week's three biggest sources of points. That part is pure CSS, so it costs the server nothing. Clicking (or Enter, or a tap on a phone) opens his full breakdown in a dialog. Plain HTML can't talk to Python, so the pitch is now a Streamlit `components.v2` component: a few lines of JavaScript send the clicked player's code back, the page reruns, and `st.dialog` opens `player_view.render_player`. The Players page uses the same function, and its rows are now clickable.

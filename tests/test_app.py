@@ -19,7 +19,7 @@ APP = str(Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py")
 
 
 @pytest.mark.parametrize("page", ["views/home.py", "views/track_record.py", "views/players.py",
-                                  "views/wildcard.py", "views/my_team.py"])
+                                  "views/wildcard.py", "views/my_team.py", "views/the_math.py"])
 def test_page_renders(page):
     at = AppTest.from_file(APP, default_timeout=60).run()
     at.switch_page(page).run()
@@ -49,3 +49,25 @@ def test_player_card_escapes_text_and_falls_back_to_shirt():
     assert "<i>" not in html and "&quot;hurt&quot;" in html
     assert "shirt_43_1-110.webp" in html            # GK shirt as the photo fallback
     assert "fpl-flag out" in html and 'fpl-c">C' in html
+
+
+def test_math_page_formulas_match_the_model():
+    """The math page recomputes appearance, goals, assists, clean sheet and DefCon from the
+    published drivers. Those hand formulas must equal the stored components for every
+    single-fixture player, or the page would show a wrong worked example."""
+    import pandas as pd
+    import yaml
+    root = Path(APP).parent.parent
+    xp = pd.read_parquet(root / "data" / "processed" / "xp_components.parquet")
+    sc = yaml.safe_load(open(root / "scoring.yaml"))
+    r = xp[xp["n_fixtures"] == 1]
+    m90 = r["exp_mins"] / 90
+    checks = {
+        "xp_appear": (r["p_play"] - r["p60"]) + 2 * r["p60"],
+        "xp_goals": r["position"].map(sc["goal"]) * r["lambda_g"] * m90,
+        "xp_assists": sc["assist"] * r["lambda_a"] * m90,
+        "xp_cs": r["position"].map(sc["clean_sheet"]) * r["p60"] * r["p_cs"],
+        "xp_defcon": sc["defensive_contribution"]["points"] * r["p60"] * r["p_defcon"],
+    }
+    for col, mine in checks.items():
+        assert (mine - r[col]).abs().max() < 1e-6, col

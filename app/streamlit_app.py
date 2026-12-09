@@ -27,5 +27,6 @@ pages = [
     st.Page("views/players.py", title="Players", icon=":material/person_search:"),
     st.Page("views/wildcard.py", title="Wildcard", icon=":material/grid_view:"),
     st.Page("views/my_team.py", title="My transfers", icon=":material/swap_horiz:"),
+    st.Page("views/the_math.py", title="The math", icon=":material/function:", url_path="math"),
 ]
 st.navigation(pages, position="top").run()
