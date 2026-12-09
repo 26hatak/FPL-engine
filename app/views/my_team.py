@@ -2,7 +2,8 @@ import re
 
 import pandas as pd
 import streamlit as st
-from common import PROCESSED, footer, player_info
+from common import PROCESSED, fixture_labels, footer, player_info
+from pitch import pitch
 
 from fpl_sync import FplApiError, TeamNotFound, sync_team
 from planner import HIT_COST, pair_moves, plan_for_team
@@ -84,7 +85,13 @@ lock = l1.multiselect("Keep these players", list(names), format_func=names.get,
                       help="The model underrates premium players: lock the ones you trust.")
 ban = l2.multiselect("Never buy", sorted(all_names, key=all_names.get), format_func=all_names.get)
 
-if not st.button("Plan transfers", type="primary"):
+# A button is only "clicked" on the run right after the click, and every widget change
+# (like the Show switch below) reruns the page. So remember which request was made, and
+# keep showing its results until any planning input changes.
+request = (entry_id, horizon, n_options, no_hits, tuple(lock), tuple(ban))
+if st.button("Plan transfers", type="primary"):
+    st.session_state["plan_request"] = request
+if st.session_state.get("plan_request") != request:
     footer()
     st.stop()
 
@@ -103,29 +110,57 @@ st.caption(f"Gains are in expected points over GW{gws[0]}–{gws[-1]} against ma
            f"({result.base:.1f}), later weeks discounted by 0.9 and −{HIT_COST} per hit. "
            "Options closer than a couple of points are effectively tied: pick on judgement.")
 
-for k, (opt, gain) in enumerate(zip(result.options, result.gains), 1):
-    with st.container(border=True):
-        st.markdown(f"### Option {k}: {gain:+.1f} xP")
-        now = gws[0]
+now = gws[0]
+fixtures = fixture_labels(now)
+sub = {p: f"{xp.at[p, now]:.1f} xP|{fixtures.get(p, '')}" for p in pool.index}
+
+
+def show_team(plan, title, subtitle, new=()):
+    xi = plan.starters[now]
+    bench = sorted((p for p in plan.squads[now] if p not in xi),
+                   key=lambda p: (pool.at[p, "position"] != "GK", -xp.at[p, now]))
+    pitch(xi, bench, plan.captain[now], info, sub=sub, new=set(new), title=title, subtitle=subtitle)
+
+
+def week_xp(plan):
+    return xp.loc[plan.starters[now], now].sum() + xp.at[plan.captain[now], now]
+
+
+choice = st.radio("Show", ["Current team"] + [f"Option {k}: {g:+.1f} xP" for k, g in
+                                                enumerate(result.gains, 1)], horizontal=True)
+left, right = st.columns([3, 2], gap="large")
+if choice == "Current team":
+    with left:
+        show_team(result.current, f"{t.team_name} · GW{now} as it stands",
+                  f"{week_xp(result.current):.1f} xP this week (best XI, captain doubled)")
+    with right:
+        st.markdown("**No transfers.** This is the model's best XI and captain from your current 15. "
+                    "Pick an option above to see the team after its transfers.")
+else:
+    k = int(choice.split()[1].rstrip(":"))
+    opt, gain = result.options[k - 1], result.gains[k - 1]
+    with left:
+        show_team(opt, f"Option {k} · GW{now}", f"{week_xp(opt):.1f} xP this week · "
+                  f"{gain:+.1f} xP over GW{gws[0]}–{gws[-1]}", new=opt.buys[now])
+    with right:
         moves = pair_moves(opt, now, pool)
         if moves:
             hit = f" (−{HIT_COST * opt.hits[now]} hit)" if opt.hits[now] else ""
-            st.markdown(f"**This week (GW{now}){hit}:**")
+            st.markdown(f"**This week (GW{now}){hit}**")
             st.dataframe(pd.DataFrame([{
                 "Out": label[o], "In": label[i],
                 "£ sell → buy": f"{squad.at[o, '£ sell']:.1f} → {pool.at[i, 'price'] / 10:.1f}",
-                f"xP GW{gws[0]}–{gws[-1]} out → in": f"{xp.loc[o].sum():.1f} → {xp.loc[i].sum():.1f}"}
+                f"xP {gws[0]}–{gws[-1]}": f"{xp.loc[o].sum():.1f} → {xp.loc[i].sum():.1f}"}
                 for o, i in moves]), hide_index=True, width="stretch")
         else:
             st.markdown(f"**This week (GW{now}):** no transfer. Roll it to next week.")
-        later = [f"GW{gw}: " + ", ".join(f"{label[o]} → {label[i]}" for o, i in pair_moves(opt, gw, pool))
-                 + (f" (−{HIT_COST * opt.hits[gw]})" if opt.hits[gw] else "")
-                 for gw in gws[1:] if opt.buys[gw]]
+        st.markdown(f"**Bank after:** £{opt.bank[now] / 10:.1f}m · **free transfers used:** "
+                    f"{len(opt.buys[now]) - opt.hits[now]} of {opt.free_transfers[now]}")
+        later = [f"GW{g}: " + ", ".join(f"{label[o]} → {label[i]}" for o, i in pair_moves(opt, g, pool))
+                 + (f" (−{HIT_COST * opt.hits[g]})" if opt.hits[g] else "")
+                 for g in gws[1:] if opt.buys[g]]
         if later:
-            st.markdown("**Sketch of later weeks** (re-plan each week, don't commit to these): "
-                        + " · ".join(later))
-        bench = [label[p] for p in opt.squads[now] if p not in opt.starters[now]]
-        st.markdown(f"**GW{now} captain:** {label[opt.captain[now]]} · **Bench:** {', '.join(bench)} · "
-                    f"**Bank after:** £{opt.bank[now] / 10:.1f}m")
+            st.markdown("**Sketch of later weeks** (re-plan each week, don't commit to these):\n\n"
+                        + "\n".join(f"- {x}" for x in later))
 
 footer()

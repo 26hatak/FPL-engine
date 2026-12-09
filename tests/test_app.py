@@ -33,3 +33,19 @@ def test_track_record_has_every_predictor_each_week():
     assert tr["gw"].min() >= 6                                   # first GW with a pre-deadline snapshot
     assert (tr.groupby("gw")["predictor"].nunique() == 3).all()
     assert tr[["spearman", "mae"]].notna().all().all()
+
+
+def test_player_card_escapes_text_and_falls_back_to_shirt():
+    """Names and news come from the FPL API: they must never be injected as raw HTML."""
+    import sys
+    import pandas as pd
+    sys.path.insert(0, str(Path(APP).parent))
+    from pitch import card
+    info = pd.DataFrame({"web_name": ["<b>X</b>"], "team_code": [43], "position": ["GK"], "club": ["MCI"],
+                         "price": [5.0], "chance_of_playing_next_round": [25.0], "news": ['"hurt"']},
+                        index=[1])
+    html = card(1, info, sub="4.0 xP|<i>BRE</i> (H)", captain=True)
+    assert "<b>X</b>" not in html and "&lt;b&gt;X&lt;/b&gt;" in html
+    assert "<i>" not in html and "&quot;hurt&quot;" in html
+    assert "shirt_43_1-110.webp" in html            # GK shirt as the photo fallback
+    assert "fpl-flag out" in html and 'fpl-c">C' in html

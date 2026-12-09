@@ -257,6 +257,7 @@ class TeamPlans:
     options: list[TransferPlan]
     gains: list[float]              # each option's objective minus base
     base: float                     # objective of making no transfers
+    current: TransferPlan           # that no-transfers plan (your squad's best XI each week)
 
 
 def plan_for_team(team, players: pd.DataFrame, xp_wide: pd.DataFrame, *, horizon: int = 6,
@@ -280,9 +281,10 @@ def plan_for_team(team, players: pd.DataFrame, xp_wide: pd.DataFrame, *, horizon
     for opt in options:
         problems = check_transfer_plan(opt, *args[:3], players, list(xp_wide.columns), max_hits)
         assert not problems, problems
-    base = score_transfer_plan(no_transfers(*args), xp_wide)
+    current = no_transfers(*args)
+    base = score_transfer_plan(current, xp_wide)
     return TeamPlans(players, xp_wide, options,
-                     [score_transfer_plan(o, xp_wide) - base for o in options], base)
+                     [score_transfer_plan(o, xp_wide) - base for o in options], base, current)
 
 
 def codes_named(names: list[str], players: pd.DataFrame) -> tuple:

@@ -1,5 +1,6 @@
 import streamlit as st
-from common import footer, table
+from common import fixture_labels, footer, player_info, table, wildcard_inputs, wildcard_plan
+from pitch import pitch, strip
 
 from track_record import gap_interval
 
@@ -7,21 +8,45 @@ st.title("FPL Engine")
 st.markdown("#### Expected points, a squad optimizer and a transfer planner for Fantasy Premier League, "
             "built on daily snapshots of the FPL API.")
 
-tr = table("track_record")
-g = gap_interval(tr)
-mean = tr.groupby("predictor")[["spearman", "mae"]].mean()
-first, last = tr["gw"].min(), tr["gw"].max()
+info = player_info()
+players, xp = wildcard_inputs()
+gw = xp.columns[0]
+plan, objective = wildcard_plan()
+fixtures = fixture_labels(gw)
+sub = {p: f"{xp.at[p, gw]:.1f} xP|{fixtures.get(p, '')}" for p in plan.squad}
+cost = players.loc[plan.squad, "price"].sum() / 10
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Ranking skill (Spearman)", f"{mean.at['v1', 'spearman']:.3f}",
-          f"{mean.at['v1', 'spearman'] - mean.at['ep_next', 'spearman']:+.3f} vs FPL")
-c2.metric("Gameweeks beating FPL", f"{g['wins']} / {g['gws']}", f"GW{first}–{last}, 2026-27",
-          delta_color="off")
-c3.metric("Average error (MAE, points)", f"{mean.at['v1', 'mae']:.2f}",
-          f"{mean.at['v1', 'mae'] - mean.at['ep_next', 'mae']:+.2f} vs FPL", delta_color="inverse")
-c4.metric("Wildcard solve time", "< 1 s", "674 players × 6 GWs", delta_color="off")
-st.caption("Compared with FPL's own prediction (`ep_next`) as it stood before each deadline. "
-           "Details on the **Track record** page.")
+left, right = st.columns([3, 2], gap="large")
+with left:
+    pitch(plan.starters[gw], [p for p in plan.squad if p not in plan.starters[gw]], plan.captain[gw], info,
+          sub=sub, title=f"Wildcard of the Week · GW{gw}",
+          subtitle=f"£{cost:.1f}m squad · {xp.loc[plan.starters[gw], gw].sum() + xp.at[plan.captain[gw], gw]:.1f} "
+                   f"xP this week (captain doubled)")
+    st.caption(f"The optimizer's best 15 from £100m for GW{gw}–{xp.columns[-1]}, with this week's XI and "
+               "captain. Hover a player for his price; ! = injury doubt. Change the budget or week on "
+               "the **Wildcard optimizer** page.")
+
+with right:
+    tr = table("track_record")
+    g = gap_interval(tr)
+    mean = tr.groupby("predictor")[["spearman", "mae"]].mean()
+    st.markdown("##### Better than FPL's own prediction")
+    c1, c2 = st.columns(2)
+    c1.metric("Ranking skill", f"{mean.at['v1', 'spearman']:.3f}",
+              f"{mean.at['v1', 'spearman'] - mean.at['ep_next', 'spearman']:+.3f} vs FPL")
+    c2.metric("Gameweeks won", f"{g['wins']} / {g['gws']}", f"GW{tr['gw'].min()}–{tr['gw'].max()}",
+              delta_color="off")
+    c3, c4 = st.columns(2)
+    c3.metric("Avg error (pts)", f"{mean.at['v1', 'mae']:.2f}",
+              f"{mean.at['v1', 'mae'] - mean.at['ep_next', 'mae']:+.2f} vs FPL", delta_color="inverse")
+    c4.metric("Wildcard solve", "< 1 s", "674 players", delta_color="off")
+    st.caption("Against FPL's `ep_next` as it stood before each deadline. See **Track record**.")
+
+    st.markdown(f"##### Captain picks · GW{gw}")
+    top = xp[gw].sort_values(ascending=False).index[:3]
+    strip(list(top), info, {p: f"{xp.at[p, gw]:.1f} xP|{fixtures.get(p, '')}" for p in top}, captain=top[0])
+    st.page_link("views/players.py", label="Why? See any player's xP broken down", icon="🔎")
+    st.page_link("views/my_team.py", label="Plan transfers for your own team", icon="🔁")
 
 st.subheader("How the pieces fit")
 st.graphviz_chart("""

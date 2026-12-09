@@ -39,10 +39,37 @@ def player_info() -> pd.DataFrame:
     clubs = teams[teams["season"] == season].set_index("team_code")["team_short"]
     prices = table("prices").set_index("player_code")
     info = xp.drop_duplicates("player_code").set_index("player_code")[["team_code", "position"]]
-    info = info.join(players["web_name"]).join(prices[["now_cost", "news", "selected_by_percent"]], how="inner")
+    info = info.join(players["web_name"]).join(
+        prices[["now_cost", "news", "selected_by_percent", "status", "chance_of_playing_next_round"]], how="inner")
     info["club"] = info["team_code"].map(clubs)
     info["price"] = info["now_cost"] / 10
     return info.drop(columns="now_cost")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fixture_labels(gw: int) -> dict:
+    """player_code -> "IPS (A)" for gameweek gw ("BRE (H) + LIV (A)" in a double)."""
+    xp = table("xp_components")
+    clubs = club_names()
+    week = xp[xp["gw"] == gw]
+    return {p: " + ".join(f"{clubs.get(o, o)} ({'H' if h else 'A'})" for o, h in zip(opp, home)) or "no match"
+            for p, opp, home in zip(week["player_code"], week["opponent"], week["home"])}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def wildcard_inputs(source: str = "xp_components"):
+    from wildcard import load_inputs
+    return load_inputs(PROCESSED, source=source)
+
+
+@st.cache_data(ttl=3600, show_spinner="Solving the wildcard…")
+def wildcard_plan(budget: int = 1000, source: str = "xp_components"):
+    """The best squad from scratch (src/wildcard.py), re-checked by check_plan."""
+    from wildcard import check_plan, score_plan, solve_wildcard
+    players, xp = wildcard_inputs(source)
+    plan = solve_wildcard(players, xp, budget=budget)
+    assert check_plan(plan, players, list(xp.columns), budget=budget) == []
+    return plan, score_plan(plan, xp)
 
 
 def club_names() -> dict:
@@ -59,5 +86,6 @@ def as_of() -> str:
 def footer() -> None:
     st.divider()
     st.caption(f"Data as of {as_of()}. Unofficial: not affiliated with the Premier League or FPL. "
-               "Team import is read-only and never asks for a password. "
+               "Team import is read-only and never asks for a password. Player photos, shirts and badges "
+               "© the Premier League, loaded from its own servers. "
                "[Source on GitHub](https://github.com/26hatak/FPL-engine)")

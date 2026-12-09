@@ -2,6 +2,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 from common import COMPONENTS, POSITIONS, club_names, footer, player_info, table
+from pitch import profile
 
 st.title("Player xP")
 st.markdown("Expected points for every player over the next 6 gameweeks. "
@@ -43,6 +44,11 @@ if not labels:
 code = st.selectbox("Player", list(labels), format_func=labels.get)
 rows = xp[xp["player_code"] == code].sort_values("gw")
 clubs = club_names()
+profile(code, info, stats=[("Price", f"£{info.at[code, 'price']:.1f}m"),
+                           (f"xP GW{gws[0]}", f"{rows['xp'].iloc[0]:.1f}"),
+                           (f"xP GW{gws[0]}–{gws[-1]}", f"{rows['xp'].sum():.1f}"),
+                           ("P(plays)", f"{rows['p_play'].iloc[0]:.0%}"),
+                           ("Owned", f"{float(info.at[code, 'selected_by_percent']):.1f}%")])
 
 parts = rows.melt(id_vars="gw", value_vars=list(COMPONENTS), var_name="component", value_name="points")
 parts["component"] = parts["component"].map(COMPONENTS)
