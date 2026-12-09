@@ -2,6 +2,22 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-09 (later): the website gets a pitch, photos and a Wildcard of the Week
+
+**Why:** tables don't sell the project in a 2-minute demo. A pitch with the players in formation is what every FPL user recognises at a glance.
+
+**What:** `app/pitch.py` draws an XI by position rows (GK, DEF, MID, FWD), so any legal formation lays itself out, plus the bench, a captain badge, injury flags (`chance_of_playing_next_round`), club badges and each player's xP and fixture. Used for:
+- **Wildcard of the Week** on the home page: the optimizer's best 15 from £100m for the next 6 GWs, this week's XI and captain, plus the top 3 captain picks.
+- **Wildcard page:** a gameweek switch, so you can watch the XI and captain change week by week; a captain-per-week table.
+- **Player page:** a profile card (photo, club, price, xP, P(plays), ownership, injury news).
+- **Plan my transfers:** your current team on the pitch, and each option's team after its transfers, new signings tagged IN. `planner.TeamPlans` now also returns the no-transfers plan (`current`).
+
+**Choices:**
+- **Images are hotlinked, not copied.** The visitor's browser loads photos, shirts and badges from the Premier League's own servers; nothing goes in the repo, and the footer credits the Premier League. The photo id is FPL's `code`, our `player_code`, so no extra lookup table. A player with no photo yet falls back to his club shirt.
+- **Everything from the API is HTML-escaped** before it goes into the page (`html.escape`): names and injury news are third-party text. Tested in `tests/test_app.py`.
+- **One cached wildcard solve** (`common.wildcard_plan`) feeds both the home page and the wildcard page, and is re-checked by `check_plan` every time.
+- **Streamlit gotcha:** a button is only "pressed" on the single rerun right after the click, so switching options would have wiped the plan. The page now remembers the request in `st.session_state` and keeps showing results until an input changes. Also: Streamlit reruns the page script on change but doesn't reload helper modules like `pitch.py`; restart the server after editing them.
+
 ## 2026-12-09: track record updated to GW14, and a website
 
 **Track record:** `src/track_record.py` (the last step of `build_all.py`) scores every finished 2026-27 gameweek from GW6. It compares three predictions, each known before the deadline: v1, FPL's `ep_next` from our last pre-deadline snapshot, and last-5. It writes `track_record` (published for the website). `diagnose_spearman.py` section 3 now uses the same functions.
