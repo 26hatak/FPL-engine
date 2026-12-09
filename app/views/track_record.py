@@ -1,61 +1,56 @@
-import altair as alt
 import streamlit as st
+from charts import METRICS, PREDICTORS, gap_bars, gap_table, trend_lines
 from common import footer, table
 
 from track_record import gap_interval
 
-st.title("Track record vs FPL")
-st.markdown(
-    "Every finished gameweek of 2026-27 since GW6 (the first with a snapshot before its deadline), "
-    "scored the same way for three predictors, each known **before** the deadline:\n"
-    "- **v1**: this model, rebuilt walk-forward from features frozen at each deadline\n"
-    "- **ep_next**: FPL's own expected points, from our last daily snapshot before the deadline\n"
-    "- **last5**: a player's average points over his previous 5 played gameweeks")
-
 tr = table("track_record")
 g = gap_interval(tr)
-names = {"v1": "v1 (this model)", "ep_next": "FPL ep_next", "last5": "Last-5 average"}
-tr = tr.assign(predictor=tr["predictor"].map(names))
+first, last = tr["gw"].min(), tr["gw"].max()
 
-c1, c2, c3 = st.columns(3)
-c1.metric("v1 minus FPL, Spearman", f"{g['mean']:+.3f}")
-c2.metric("Gameweeks v1 ranks better", f"{g['wins']} of {g['gws']}")
-c3.metric("95% interval (bootstrap over GWs)", f"[{g['low']:+.3f}, {g['high']:+.3f}]")
+st.title("Track record")
+st.markdown(
+    f"Every finished gameweek of 2026-27 from GW{first} to GW{last}, scored the same way for three "
+    "predictions, each made **before** the deadline: this model (v1), FPL's own expected points "
+    "(`ep_next`, from our last snapshot before the deadline) and each player's last-5 average.")
 
-metric = st.radio("Metric", ["spearman", "mae", "spearman_played"], horizontal=True,
-                  format_func={"spearman": "Ranking (within-position Spearman, higher is better)",
-                               "mae": "Error (MAE in points, lower is better)",
-                               "spearman_played": "Ranking among players who played"}.get)
-chart = (alt.Chart(tr).mark_line(point=True)
-         .encode(x=alt.X("gw:O", title="Gameweek"),
-                 y=alt.Y(f"{metric}:Q", title=None, scale=alt.Scale(zero=False)),
-                 color=alt.Color("predictor:N", title=None,
-                                 scale=alt.Scale(domain=list(names.values()),
-                                                 range=["#2f7d4f", "#7b5ea7", "#a0a7b4"])),
-                 tooltip=["gw", "predictor", alt.Tooltip(f"{metric}:Q", format=".3f"), "n"])
-         .properties(height=340))
-st.altair_chart(chart, width="stretch")
+metric = st.segmented_control(
+    "Measure", list(METRICS), default="spearman", format_func=lambda m: METRICS[m][0], key="tr_metric") or "spearman"
+wide = gap_table(tr, metric)
+wins = int((wide["gap"] > 0).sum())
+
+st.subheader(f"Ahead of FPL in {wins} of {len(wide)} gameweeks")
+st.caption("Each bar is how much better this model did than FPL that week. The line at zero is FPL. "
+           + ("The shaded band is the 95% interval for the average gap, resampling whole gameweeks."
+              if metric == "spearman" else "For error, lower is better, so a bar above zero means less error."))
+st.altair_chart(gap_bars(tr, metric, interval=g, height=280), width="stretch", theme=None)
+
+st.subheader("All three predictions, week by week")
+st.altair_chart(trend_lines(tr, metric, height=300), width="stretch", theme=None)
 
 summary = (tr.groupby("predictor")[["spearman", "spearman_played", "mae"]].mean()
-           .reindex(names.values())
-           .rename(columns={"spearman": "Spearman", "spearman_played": "Spearman (played)", "mae": "MAE"}))
-summary["Player-GWs"] = tr.groupby("predictor")["n"].sum()
-st.dataframe(summary.style.format({"Spearman": "{:.3f}", "Spearman (played)": "{:.3f}", "MAE": "{:.3f}",
-                                   "Player-GWs": "{:,}"}), width="stretch")
+           .reindex(list(PREDICTORS)).rename(index=PREDICTORS))
+summary["n"] = tr.groupby("predictor")["n"].sum().reindex(list(PREDICTORS)).values
+st.dataframe(summary, width="stretch", column_config={
+    "_index": st.column_config.TextColumn("Prediction"),
+    "spearman": st.column_config.NumberColumn(METRICS["spearman"][0], format="%.3f"),
+    "spearman_played": st.column_config.NumberColumn(METRICS["spearman_played"][0], format="%.3f"),
+    "mae": st.column_config.NumberColumn(METRICS["mae"][0], format="%.3f"),
+    "n": st.column_config.NumberColumn("Player-gameweeks", format="%d")})
 
-with st.expander("Why these metrics, and what they don't show"):
+with st.expander("Why these measures, and what they don't show"):
     st.markdown(
-        "- **Within-position Spearman** ranks players inside each gameweek and position, then "
-        "correlates with the actual ranking. FPL decisions are rankings (who to pick, who to captain), "
-        "and comparing a goalkeeper with a forward is meaningless.\n"
+        "- **Ranking skill** is within-position Spearman: rank players inside each gameweek and "
+        "position, then correlate with the real ranking. FPL decisions are rankings (who to pick, who "
+        "to captain), and comparing a goalkeeper with a forward means nothing.\n"
         "- **The interval** resamples whole gameweeks, because players in the same week share team "
         "news and aren't independent.\n"
         "- **Past seasons tell a less flattering story.** On 2024-26 the archived FPL number "
-        "(`fpl_xp`) ranks better than v1 (0.759 vs 0.720). Its capture time isn't documented, and "
-        "on this season FPL's number taken strictly before the deadline loses every week, so the "
-        "archive probably saw late team news. That's the open question, not a proven win.\n"
-        "- **Most of the ranking is who plays.** 52% of player-gameweeks are 0 minutes. Feeding v1 "
-        "the real minutes (a deliberate leak, as a ceiling) lifts Spearman from 0.72 to 0.90, "
-        "so a minutes model is the next thing to build.")
+        "(`fpl_xp`) ranks better than v1 (0.759 vs 0.720). When it was captured isn't documented, and "
+        "this season FPL's number taken strictly before the deadline loses every week, so the archive "
+        "probably saw late team news. That's an open question, not a proven win.\n"
+        "- **Most of the ranking is who plays.** 52% of player-gameweeks are 0 minutes. Feeding v1 the "
+        "real minutes (a deliberate leak, as a ceiling) lifts Spearman from 0.72 to 0.90, so a minutes "
+        "model is the next thing to build.")
 
 footer()

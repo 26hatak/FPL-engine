@@ -199,6 +199,7 @@ Streamlit, five pages: how it works, track record vs FPL (updated daily), player
 - **Design:** all logic in `src/` as tested functions, the app only does layout. Predictions are batch (daily job), decisions on demand (a solve takes seconds). Data reaches the hosted app through a GitHub Release, so there's no database server.
 - **Tested like the rest:** every page is rendered headless in pytest (Streamlit's AppTest), so a broken page fails the daily job before a visitor sees it.
 - **Looks like FPL:** the home page leads with **Wildcard of the Week**, the optimizer's squad drawn on a pitch in formation with player photos, captain and fixtures; the transfer planner draws your own team before and after its moves. Images are hotlinked from the Premier League (never copied), and API text is HTML-escaped (tested).
+- **Interactive:** hover a player for his six-week outlook; click him and a JavaScript component tells Python which player, which opens his full breakdown. The gap chart vs FPL is a diverging bar with the bootstrap interval as a band, so the claim is visible in one glance.
 - **Demo script for an interview:** start on the home page (Wildcard of the Week: "this squad was picked by a MILP in under a second"), then Track record (the fair benchmark, 9/9), then Player xP (pick a premium, show the breakdown), then the wildcard budget curve (the shadow-price finding), then plan a real team live.
 
 ## Weaknesses to volunteer (they make you sound senior)

@@ -2,6 +2,25 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-09 (latest): hover and click on players, a site theme, charts that show the gap
+
+**Hover and click.** Hovering over a player on any pitch opens a card with his price, ownership, chance of playing, six weeks of xP with opponents, and this week's three biggest sources of points. That part is pure CSS, so it costs the server nothing. Clicking (or Enter, or a tap on a phone) opens his full breakdown in a dialog. Plain HTML can't talk to Python, so the pitch is now a Streamlit `components.v2` component: a few lines of JavaScript send the clicked player's code back, the page reruns, and `st.dialog` opens `player_view.render_player`. The Players page uses the same function, and its rows are now clickable.
+
+**Charts (the dataviz skill's method: the form first, colour last, then validate).**
+- "Did we beat FPL?" is a gap from a baseline, so it is a diverging bar per gameweek: FPL is the zero line, and the 95% interval sits as a shaded band around the average gap. It's on the home page and leads the Track record page.
+- The three predictors over time use emphasis: v1 in pitch green, FPL in dark grey, last-5 in light grey and dashed, with direct labels. Lines are straight because smoothing overshoots between gameweeks and shows values that never happened.
+- The xP breakdown uses the skill's colour-blind-tested 8-colour order. The validator passed it: worst adjacent CVD ΔE 11.8, normal vision 20.5. Cards and goals conceded fold into one "Deductions" part to stay within 8 colours.
+
+**Theme.** Barlow Condensed for headings (kit numbers, stadium signage) and Barlow for text. Floodlight white, navy ink and pitch green; FPL's own purple and neon are avoided so the site doesn't look like their brand. Navigation moved to a top bar.
+
+**UI review (ui-design-review skill) found and fixed:**
+- The home page was blank for about 10 s on a cold start, so the title now renders before the solve.
+- My transfers was a dead end, so it now has a button and steps for finding your team ID.
+- The pitch hint said "hover", which phones can't do.
+- Intros ran to about 150 characters per line, so text is now capped at 78 characters.
+
+Also fixed: an invalid `£.1f` axis format blanked the budget chart without any error (Vega-Lite fails silently, so look at every chart after a change).
+
 ## 2026-12-09 (later): the website gets a pitch, photos and a Wildcard of the Week
 
 **Why:** tables don't sell the project in a 2-minute demo. A pitch with the players in formation is what every FPL user recognises at a glance.
