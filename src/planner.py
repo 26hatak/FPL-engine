@@ -249,6 +249,42 @@ def pair_moves(plan: TransferPlan, gw: int, players: pd.DataFrame) -> list[tuple
     return pairs
 
 
+@dataclass
+class TeamPlans:
+    """What plan_for_team returns: everything the CLI and the website show."""
+    players: pd.DataFrame           # the candidate pool the options were chosen from
+    xp_wide: pd.DataFrame           # its xp, the planned gameweeks only
+    options: list[TransferPlan]
+    gains: list[float]              # each option's objective minus base
+    base: float                     # objective of making no transfers
+
+
+def plan_for_team(team, players: pd.DataFrame, xp_wide: pd.DataFrame, *, horizon: int = 6,
+                  n_options: int = 3, max_hits: int | None = None,
+                  lock: tuple = (), ban: tuple = ()) -> TeamPlans:
+    """Plan for a synced team (fpl_sync.TeamState): pool, solve, score, and
+    re-check every option with the independent checker before returning it."""
+    xp_wide = xp_wide.iloc[:, :horizon]
+    if xp_wide.columns[0] != team.next_gw:
+        raise ValueError(f"xp starts at GW{xp_wide.columns[0]} but the team plans for "
+                         f"GW{team.next_gw}: the data is out of date")
+    owned = {p.player_code: p.selling_price for p in team.squad}
+    missing = set(owned) - set(players.index)
+    if missing:
+        names = [p.web_name for p in team.squad if p.player_code in missing]
+        raise ValueError(f"no price or xP for {names} (left the league?): sell them in the FPL app first")
+    players = candidate_pool(players, xp_wide, owned)
+    xp_wide = xp_wide.loc[players.index]
+    args = (owned, team.bank, team.free_transfers_left, players, xp_wide)
+    options = plan_transfers(*args, max_hits=max_hits, n_options=n_options, lock=lock, ban=ban)
+    for opt in options:
+        problems = check_transfer_plan(opt, *args[:3], players, list(xp_wide.columns), max_hits)
+        assert not problems, problems
+    base = score_transfer_plan(no_transfers(*args), xp_wide)
+    return TeamPlans(players, xp_wide, options,
+                     [score_transfer_plan(o, xp_wide) - base for o in options], base)
+
+
 def codes_named(names: list[str], players: pd.DataFrame) -> tuple:
     """Player codes for names typed on the command line (web_name, any case).
     A name that matches several players (two Silvas) selects all of them."""
@@ -281,19 +317,14 @@ def main() -> None:
     except FplApiError as exc:
         raise SystemExit(f"Error: {exc}")
     players, xp_wide = load_inputs(PROCESSED, source=args.xp)
-    xp_wide = xp_wide.iloc[:, :args.horizon]
-    if xp_wide.columns[0] != team.next_gw:
-        raise SystemExit(f"xp starts at GW{xp_wide.columns[0]} but the team plans for GW{team.next_gw}: "
-                         "run python src/build_all.py")
-    owned = {p.player_code: p.selling_price for p in team.squad}
-    players = candidate_pool(players, xp_wide, owned)
-    xp_wide = xp_wide.loc[players.index]
-    lock = codes_named(args.lock, players.loc[list(owned)])
-    ban = codes_named(args.ban, players)
-    args_ = (owned, team.bank, team.free_transfers_left, players, xp_wide)
-    options = plan_transfers(*args_, max_hits=0 if args.no_hits else None, n_options=args.options,
-                             lock=lock, ban=ban)
-    base = score_transfer_plan(no_transfers(*args_), xp_wide)
+    try:
+        lock = codes_named(args.lock, players.loc[[p.player_code for p in team.squad]])
+        ban = codes_named(args.ban, players)
+        result = plan_for_team(team, players, xp_wide, horizon=args.horizon, n_options=args.options,
+                               max_hits=0 if args.no_hits else None, lock=lock, ban=ban)
+    except ValueError as exc:
+        raise SystemExit(f"Error: {exc}")
+    players, xp_wide, options, base = result.players, result.xp_wide, result.options, result.base
     gws = list(xp_wide.columns)
 
     name = players["web_name"].to_dict()
@@ -303,9 +334,7 @@ def main() -> None:
           + (f" | locked {[name[p] for p in lock]}" if lock else "")
           + (f" | banned {[name[p] for p in ban]}" if ban else ""))
     for k, opt in enumerate(options, 1):
-        problems = check_transfer_plan(opt, *args_[:3], players, gws)
-        assert not problems, problems
-        print(f"\nOption {k}: {score_transfer_plan(opt, xp_wide) - base:+.1f} vs no transfers")
+        print(f"\nOption {k}: {result.gains[k - 1]:+.1f} vs no transfers")
         for gw in gws:
             if opt.buys[gw]:
                 pairs = ", ".join(f"{name[o]} -> {name[i]}" for o, i in pair_moves(opt, gw, players))

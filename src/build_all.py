@@ -14,6 +14,7 @@ import build_player_match
 import build_snapshots
 import predict_baseline
 import predict_components
+import track_record
 
 if __name__ == "__main__":
     build_player_match.main()   # raw -> player_match, gameweeks
@@ -23,3 +24,4 @@ if __name__ == "__main__":
     predict_baseline.main()     # player_gw + fixtures + latest snapshot -> xp (v0, the optimizer's input)
     build_player_fixture.main() # player_gw + fixtures + roster -> player_fixture (played + future)
     predict_components.main()   # player_fixture + scoring.yaml -> xp_components (v1, decomposed)
+    track_record.main()         # v1 vs FPL ep_next vs last-5 on each finished GW (the website's track record)

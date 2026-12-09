@@ -2,6 +2,24 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-09: track record updated to GW14, and a website
+
+**Track record:** `src/track_record.py` (the last step of `build_all.py`) scores every finished 2026-27 gameweek from GW6. It compares three predictions, each known before the deadline: v1, FPL's `ep_next` from our last pre-deadline snapshot, and last-5. It writes `track_record` (published for the website). `diagnose_spearman.py` section 3 now uses the same functions.
+
+| GW6–14, 6,039 player-GWs | Spearman | Spearman (played) | MAE |
+| --- | --- | --- | --- |
+| v1 | **0.790** | 0.279 | **1.060** |
+| FPL `ep_next` | 0.764 | 0.263 | 1.169 |
+| Last-5 | 0.735 | 0.300 | 1.192 |
+
+v1 − ep_next: **+0.026** Spearman, **9/9** GWs, bootstrap over GWs 95% CI **[+0.015, +0.038]**. With 3 more gameweeks the result held (it was +0.029, 6/6 on GW6–11), and the interval stays clear of zero.
+
+**Budget shadow price moved:** on the GW15–20 data the wildcard spends £99.2m and £100m → £105m adds 1.1 xP (about 0.2 xP per £1m). That's no longer zero, but still small for the price of a premium, so the "v1 underrates premiums" reading stands. The website computes the curve live rather than quoting a number.
+
+**Website:** Streamlit (`app/`), five pages: How it works, Track record vs FPL, Player xP (component breakdown + drivers), Wildcard optimizer (with greedy comparison and budget curve), Plan my transfers (team ID → `planner.plan_for_team`). Tests: `tests/test_app.py` renders every page headless (AppTest) on the real tables.
+
+**Environment:** `pip install streamlit==1.45.1` silently downgraded pandas 3.x → 2.3.3, and existing tests began emitting numpy deprecation warnings. Pinned `streamlit==1.68.0` instead, which works with pandas 3.1.2 (no warnings). Lesson: check `pip list` after installing anything with many dependencies.
+
 ## 2026-11-27: wildcard MILP and transfer planner built; optimizers switched to v1 xP
 
 **What:** `solve_wildcard` in `src/wildcard.py` and the new `src/planner.py`, both PuLP 3.3.2 + HiGHS, with the formulations in their docstrings. The XI and captain part (`add_lineups`) is shared: the wildcard owns one squad x[p] for every GW, the planner a squad x[p,t] per GW with transfers between them. Each has an independent plain-Python checker (`check_plan`, `check_transfer_plan`), and every test runs its plans through it. 129 tests pass, none skipped.

@@ -15,8 +15,8 @@ publish/ holds:
   gw_values                      each player's price at each gameweek this season
                                  (from player_gw): fpl_sync's purchase price for
                                  players in a team's first squad
-  xp_components                  only if data/processed/ has it (the Phase 1
-                                 model will write it); skipped quietly if not
+  xp_components, track_record    only if data/processed/ has them; skipped
+                                 quietly if not
   manifest.json                  as_of, row counts and the git commit of the data,
                                  so the app can say how fresh its data is
 """
@@ -32,7 +32,7 @@ from build_player_match import CURRENT_SEASON
 PROCESSED = Path("data/processed")
 PUBLISH = Path("publish")
 TABLES = ["xp", "fixtures", "teams", "players"]   # must exist
-OPTIONAL = ["xp_components"]                      # published when present
+OPTIONAL = ["xp_components", "track_record"]      # published when present
 
 
 def latest_prices(players_daily: pd.DataFrame) -> pd.DataFrame:

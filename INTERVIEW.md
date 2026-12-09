@@ -23,7 +23,7 @@ Notes for talking about this project in quant, ML engineering and data science i
 | v0 xP (walk-forward, 1 GW ahead) | MAE **1.071**, Spearman **0.705** | Reproduces the floor, so the code is right |
 | v1 decomposed xP, no ML (walk-forward) | MAE **1.014**, Spearman **0.720** | Beats last-5 on every metric; DECISIONS 2026-11-22 |
 | Spearman among players who played | v1 **0.307** vs `fpl_xp` **0.558** | Exact minutes would only reach 0.484, so minutes isn't the whole gap; DECISIONS 2026-11-24 |
-| v1 vs FPL's point-in-time `ep_next` (2026-27 GW6–11) | Spearman **0.783 vs 0.754**, MAE **1.068 vs 1.185**, wins **6/6** GWs | The fair test: v1 already beats FPL; DECISIONS 2026-11-24 |
+| v1 vs FPL's point-in-time `ep_next` (2026-27 GW6–14) | Spearman **0.790 vs 0.764**, MAE **1.060 vs 1.169**, wins **9/9** GWs, 95% CI of the gap **[+0.015, +0.038]** | The fair test, updated daily on the website; DECISIONS 2026-12-09 |
 | Minutes oracle (knows who plays, leaks on purpose) | Spearman **0.720 → 0.903** | The ceiling a perfect minutes model reaches; why it's built next |
 | Share of points spread | goals 30%, appearance 25%, CS 17%, bonus 14%, assists 11%, DefCon 2% | Where to spend effort = share × predictability |
 | Horizon decay, Spearman | **0.746** (1 GW ahead) → **0.639** (6 GWs ahead), about −14% | Justifies the discount δ ≈ 0.85–0.9 |
@@ -32,7 +32,7 @@ Notes for talking about this project in quant, ML engineering and data science i
 | Zero-minute match rows (2026-27) | **52%** | Why minutes is modelled as P(start), not a regression |
 | Doubles | 1.3% of player-gameweeks | Rare, but they're when chips and hits get played |
 | Wildcard MILP vs greedy (xP per £m), v1 | **277.2 vs 260.2** xP objective, 7 of 15 players shared; solves in **< 1 s** | DECISIONS 2026-11-27 |
-| Shadow price of the budget, v1 | **0 xP** per extra £1m above £93.1m | The budget doesn't bind: the model underrates premiums |
+| Shadow price of the budget, v1 | **0 xP** per extra £1m above £93.1m (GW12–17); ~**0.2 xP** per £1m (GW15–20) | Barely binds: the model underrates premiums |
 | v0 vs v1 wildcard squads | only **5 of 15** players in common | The input matters more than the optimizer |
 | Planner candidate pool | 674 → ~120 players, same optimum, ~6 s → ~2 s per solve | Checked, not assumed |
 
@@ -192,6 +192,13 @@ E[pts] = 2·p60 + (p_play − p60) + E[mins/90]·(G_pos·λ_g + 3·λ_a) + p60·
 - Minutes is the most important piece: 52% of match rows are 0 minutes, so it's zero-inflated, and modelled as P(start) then P(60+ | start).
 
 ---
+
+## The website ✅ ⭐
+
+Streamlit, five pages: how it works, track record vs FPL (updated daily), player xP with a per-component breakdown, the wildcard optimizer (greedy comparison and budget curve), and transfer planning by team ID.
+- **Design:** all logic in `src/` as tested functions, the app only does layout. Predictions are batch (daily job), decisions on demand (a solve takes seconds). Data reaches the hosted app through a GitHub Release, so there's no database server.
+- **Tested like the rest:** every page is rendered headless in pytest (Streamlit's AppTest), so a broken page fails the daily job before a visitor sees it.
+- **Demo script for an interview:** open Track record (the fair benchmark, 9/9), then Player xP (pick a premium, show the breakdown), then the wildcard budget curve (the shadow-price finding), then plan a real team live.
 
 ## Weaknesses to volunteer (they make you sound senior)
 
