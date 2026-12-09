@@ -36,20 +36,21 @@ Phase 0 (data), target finish Oct 25, 2026:
 End-to-end v0, gate Nov 8, 2026 (all stages run):
 
 - [x] v0 xP: `src/predict_baseline.py` → `processed/xp.parquet` (last-5 points per match × fixtures × availability, next 6 GWs, rebuilt daily by `build_all.py`). Walk-forward reproduces the last-5 bar (DECISIONS.md 2026-11-05).
-- [ ] Wildcard MILP: `src/wildcard.py` (PuLP 3.3.2 + HiGHS) reads `xp` + latest prices from `players_daily`; test that every squad is legal. Done: `load_inputs`, `check_plan` (independent legality checker), `score_plan`, tests in `tests/test_wildcard.py` (solver tests skip until written). **Next: the user writes `solve_wildcard`** (hints in its docstring); review it, don't write it.
+- [x] Wildcard MILP: `solve_wildcard` in `src/wildcard.py` (PuLP 3.3.2 + HiGHS, < 1 s), reads `xp_components` (v1, default since 2026-11-27; `--xp xp` for v0) + latest prices. Beats greedy 277.2 vs 260.2; the budget doesn't bind above £93.1m (v1 underrates premiums). Independent checker `check_plan`; tests incl. real data (DECISIONS.md 2026-11-27).
 
 Product (decided 2026-11-22): a public Streamlit app. Users enter an FPL team ID, the squad is imported read-only (never a password), the app suggests transfers and shows a per-component xP breakdown. Logic stays in `src/` as plain tested functions; `app/` only does layout. Full plan and revised timeline: `/Users/keitahata/.claude/plans/i-want-to-make-playful-nygaard.md` (copy into the plan doc).
 
 - [x] Read-only team sync: `src/fpl_sync.py` (squad, selling prices, bank, free transfers, chips from a team ID; pure `reconstruct_*` functions tested offline).
 - [x] Published data: the daily job runs `src/publish.py` and uploads the app's tables to the `data-latest` GitHub release; `src/app_data.load_table` reads local files on a laptop, the release when hosted. Loaders in `src/` go through it.
-- [ ] Transfer planner (`src/planner.py`), then the Streamlit app (`app/`).
+- [x] Transfer planner: `src/planner.py` (`python src/planner.py <team ID> [--no-hits] [--lock NAME..] [--ban NAME..]`): squad/money/free-transfer flow, −4 hits, top 3 options by no-good cuts, ~120-player candidate pool; independent replay checker `check_transfer_plan`, tests in `tests/test_planner.py`.
+- [ ] Streamlit app (`app/`), next after the minutes model.
 
 Phase 1 (after the gate):
 
 - [x] `player_fixture` (one row per player per fixture, played + future, GW-frozen `f_*`/`snap_*`, opponent, home, rest days): `src/build_player_fixture.py`.
-- [x] v1 decomposed xP, no ML: `scoring.yaml` + `src/predict_components.py` → `xp_components` (9 components that sum to xp, plus drivers, for the app's breakdown). Walk-forward Spearman 0.720 vs last-5 0.705 and FPL 0.759 (DECISIONS.md 2026-11-22). `xp` (v0) is still the optimizer's input; switch after `solve_wildcard` is written and compare squads.
+- [x] v1 decomposed xP, no ML: `scoring.yaml` + `src/predict_components.py` → `xp_components` (9 components that sum to xp, plus drivers, for the app's breakdown). Walk-forward Spearman 0.720 vs last-5 0.705 and FPL 0.759 (DECISIONS.md 2026-11-22). Both optimizers now read v1 (only 5 of 15 wildcard players shared with v0).
 - [x] Diagnostics (`src/diagnose_spearman.py`, DECISIONS 2026-11-24): v1 beats FPL's point-in-time `ep_next` on 2026-27 (0.783 vs 0.754, 6/6 GWs); knowing who plays would lift Spearman 0.720 → 0.903. Past-season `fpl_xp` is probably not point-in-time (open: test it).
-- [ ] Minutes model, next (two logistic regressions: P(start), P(60+ | start); then LightGBM). Don't use `n_appear` / `n_60` from `player_gw` as features: they're same-GW outcomes.
+- [ ] Minutes model, **next** (two logistic regressions: P(start), P(60+ | start); then LightGBM). Don't use `n_appear` / `n_60` from `player_gw` as features: they're same-GW outcomes.
 - [ ] Scale xA to FPL assists (assists under-predicted 25%); refit bonus on 2026/27 only once it has enough matches (BPS reworked).
 
 ## Repo layout
@@ -70,6 +71,7 @@ fpl-engine/
 ├── src/evaluate_components.py       walk-forward evaluation of v1 vs last-5 and fpl_xp
 ├── src/diagnose_spearman.py         spread by component, minutes oracle, v1 vs point-in-time ep_next
 ├── src/wildcard.py                  wildcard MILP: best 15 + XI + captain per GW from xp and prices
+├── src/planner.py                   transfer MILP for a real squad: transfers, hits, top 3 options
 ├── src/fpl_sync.py                  read-only team import by FPL team ID (squad, selling prices, FTs)
 ├── src/publish.py                   app tables -> publish/ -> data-latest release (daily job)
 ├── src/app_data.py                  load_table: local data/processed/ or the release when hosted

@@ -31,6 +31,10 @@ Notes for talking about this project in quant, ML engineering and data science i
 | Treating unrecorded `fpl_xp` as NaN, not 0 | Pearson 0.51 → **0.73** (+0.22) | One data-cleaning decision, big effect |
 | Zero-minute match rows (2026-27) | **52%** | Why minutes is modelled as P(start), not a regression |
 | Doubles | 1.3% of player-gameweeks | Rare, but they're when chips and hits get played |
+| Wildcard MILP vs greedy (xP per £m), v1 | **277.2 vs 260.2** xP objective, 7 of 15 players shared; solves in **< 1 s** | DECISIONS 2026-11-27 |
+| Shadow price of the budget, v1 | **0 xP** per extra £1m above £93.1m | The budget doesn't bind: the model underrates premiums |
+| v0 vs v1 wildcard squads | only **5 of 15** players in common | The input matters more than the optimizer |
+| Planner candidate pool | 674 → ~120 players, same optimum, ~6 s → ~2 s per solve | Checked, not assumed |
 
 ---
 
@@ -96,9 +100,9 @@ Notes for talking about this project in quant, ML engineering and data science i
 
 ---
 
-## 6. The wildcard optimizer (MILP) 🔜 ⭐⭐
+## 6. The wildcard optimizer (MILP) ✅ ⭐⭐
 
-The most important section for quant interviews. Next to build: `src/wildcard.py` with PuLP (HiGHS/CBC solver).
+The most important section for quant interviews. Built: `solve_wildcard` in `src/wildcard.py`, PuLP + HiGHS, solves the full 674-player, 6-GW problem in under a second.
 
 ### The formulation
 
@@ -125,7 +129,8 @@ Constraints:
 ### Questions to be ready for ⭐
 
 **"Why not just sort by points per £ and pick greedily?"**
-Ratio greedy is optimal for the *fractional* knapsack, where you can buy half an item. Here you can't buy half a player, and there are position quotas and club limits on top of the budget. Greedy leaves budget unspent, or hits a club limit and has to make a bad substitution. The quotas couple the choices: the best set isn't the set of individually best picks.
+Ratio greedy is optimal for the *fractional* knapsack, where you can buy half an item. Here you can't buy half a player, and there are position quotas and club limits on top of the budget. Greedy leaves budget unspent, or hits a club limit and has to make a bad substitution. The quotas couple the choices: the best set isn't the set of individually best picks. Two more reasons specific to FPL: the captain doubles one player, so one premium beats two mid-priced players with the same total, and bench points count only 10%, so cheap bench players free money for the XI.
+✅ **Measured** (`greedy_wildcard`, same rules): greedy 260.2 vs MILP 277.2 on v1, only 7 of 15 players shared.
 
 **"Why not try every squad?"**
 About 670 players choose 15 is astronomically many. A MILP solver uses **branch and bound**: solve the LP relaxation (let variables be fractional), which gives an upper bound, then branch on a fractional variable and prune any branch whose bound is worse than the best squad found so far. It proves optimality without enumerating.
@@ -134,7 +139,8 @@ About 670 players choose 15 is astronomically many. A MILP solver uses **branch 
 Everything is a sum of xp × a binary variable, so the problem stays linear and exact solvers work. Captaincy looks nonlinear (double one player's points), but splitting it into a separate c variable keeps it linear.
 
 **"What's a shadow price here?"**
-The value of one more unit of a constraint: how many expected points another £0.5m buys. In a MILP there are no clean LP duals, so I re-solve with the budget ±£0.5m and take the difference. That tells you whether money in the bank is worth anything.
+The value of one more unit of a constraint: how many expected points another £0.5m buys. In a MILP there are no clean LP duals, so I re-solve with a different budget and take the difference. That tells you whether money in the bank is worth anything.
+✅ **Measured, and it was a model diagnostic** ⭐: on v1, £90m → £95m adds 2.1 xP, and anything above £93.1m adds **nothing**. In real FPL the budget is always the binding constraint, because premiums are worth their price. A non-binding budget told me the model doesn't separate premiums from mid-priced players: its estimates are shrunk too hard at the top. A constraint's shadow price can test the *inputs*, not just the optimizer.
 
 **"What's the optimizer's curse?"** ⭐⭐
 Every xp is an estimate with noise. The optimizer picks the players with the *highest estimates*, and those are disproportionately the ones whose noise was positive. So the chosen squad's predicted points are biased upward, and it underperforms its own xP. My v0 table already shows it: the top of the table is hot streaks (one player at 7.8 points per match → 46.8 over 6 GWs).
@@ -144,17 +150,21 @@ Fixes: shrink estimates toward a position average (empirical Bayes, the same ide
 **"How do you evaluate the optimizer?"**
 On *actual* points the squad went on to score, in a walk-forward backtest. Never on its own xP: that's circular and biased upward by the curse above.
 
-**"How do you know the solver's answer is legal?"** ✅ A separate checker (`check_plan` in `src/wildcard.py`) re-checks every rule in plain Python, independently of the MILP. The tests break each rule one at a time and confirm the checker catches it. If a constraint is missing from the model, the checker fails the test, so the solver never gets to police itself.
+**"How do you know the solver's answer is legal?"** ✅ A separate checker (`check_plan` in `src/wildcard.py`) re-checks every rule in plain Python, independently of the MILP. The tests break each rule one at a time and confirm the checker catches it. If a constraint is missing from the model, the checker fails the test, so the solver never gets to police itself. The tests also build situations where the right answer is obvious by hand: a cheap star must be bought and captained, and five great defenders from one club must yield exactly 3.
 
-**Exercises planned:** compare against greedy, the ±£0.5m shadow price, and measure the gap between predicted and actual points of the chosen squads.
+**Still planned (🔜):** measure the gap between predicted and actual points of the chosen squads (the optimizer's curse, in numbers).
 
-## 7. The transfer planner 🔜 ⭐
+## 7. The transfer planner ✅ ⭐
 
-Phase 2 plus time. Variables per gameweek: squad x_i,t, transfers in_i,t / out_i,t, hits h_t.
-- Squad flow: x_i,t = x_i,t−1 + in_i,t − out_i,t
-- Free transfers bank up to 5. Each extra transfer costs 4 points.
-- Selling price = purchase price + half of any rise, rounded down to £0.1m.
+Built: `src/planner.py`, `python src/planner.py <team ID>`. Phase 2 plus time. Variables per gameweek: squad x_i,t, transfers in_i,t / out_i,t, free transfers used f_t, hits h_t, free transfers available ft_t, bank b_t.
+- Squad flow: x_i,t = x_i,t−1 + in_i,t − out_i,t, starting from the real squad (imported read-only by team ID).
+- Money flow: b_t = b_t−1 + Σ selling price · out − Σ price · in ≥ 0. Your own players sell at their *selling* price, not the current price.
+- Transfers: Σ in_i,t = f_t + h_t, f_t ≤ ft_t, ft_t+1 ≤ ft_t − f_t + 1, ft ≤ 5. Each hit costs 4 points in the objective.
+- **Top 3 options:** re-solve with a "no-good cut" that forbids the exact set of this-week moves already found: Σ(chosen) − Σ(not chosen) ≤ |chosen| − 1. The standard way to get the k best solutions of a binary program.
 - **Rolling horizon:** plan 4–6 GWs, execute only this week, re-plan next week with new information. This is the same idea as model predictive control.
+- **Speed:** pruning to ~120 candidates (your 15, top 25 per position, 5 cheapest per position) gives the same optimum, checked with top 15/25/40, at ~2 s per solve instead of ~6 s.
+- **A bug my checker caught** ⭐: carried-over free transfers are a "≤" constraint, because more free transfers never hurt, so the solver pushes them to the limit. Except in the last week, where a banked transfer is worth nothing and the solver may leave the variable anywhere below the limit. The decisions were right but the reported count was wrong. Fix: replay the count from the chosen transfers. **Lesson: a slack variable's value is only meaningful where the objective pushes on it.**
+- **On my real team:** the top 3 options were within 0.3 xP of each other over 6 GWs. That's far inside model noise, so the honest output is "these are equivalent, pick on judgement", not "option 1".
 
 **Quant link:** this is portfolio rebalancing with transaction costs. A transfer is only worth it if the expected gain over the horizon beats the cost (a hit = −4 points), the same way a trade must beat its fees and slippage. Doing nothing is often optimal.
 
@@ -187,6 +197,7 @@ E[pts] = 2·p60 + (p_play − p60) + E[mins/90]·(G_pos·λ_g + 3·λ_a) + p60·
 
 - v1 beats FPL's point-in-time `ep_next`, but only on 6 gameweeks of one season, and `ep_next` is a simple form-based number. On past seasons `fpl_xp` still looks better (0.854 vs 1.014 MAE), probably because of when it was captured, which I haven't proven yet.
 - No uncertainty (standard deviation) on xp yet, which the optimizer's-curse fix needs.
+- The optimizers trust xP fully. On my own team the planner wanted to sell Palmer, a premium, because v1 underrates premiums (the budget's shadow price is 0). `--lock` exists so a human can overrule the model, which is a feature and an admission.
 - Availability flags only exist from 2026-10-07, so the injury signal can't be backtested.
 - The backtest's fixture schedule isn't point-in-time for past seasons.
 - Missed my own Nov 8 gate for all stages running, by about two weeks. The plan has a cut list for this (bonus model, chips, alternative suggestions, the app), and the backtest is never cut.

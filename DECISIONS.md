@@ -2,6 +2,30 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-11-27: wildcard MILP and transfer planner built; optimizers switched to v1 xP
+
+**What:** `solve_wildcard` in `src/wildcard.py` and the new `src/planner.py`, both PuLP 3.3.2 + HiGHS, with the formulations in their docstrings. The XI and captain part (`add_lineups`) is shared: the wildcard owns one squad x[p] for every GW, the planner a squad x[p,t] per GW with transfers between them. Each has an independent plain-Python checker (`check_plan`, `check_transfer_plan`), and every test runs its plans through it. 129 tests pass, none skipped.
+
+**Wildcard, next 6 GWs (GW12–17, prices of 2026-11-26), δ = 0.9, bench weight 0.1:**
+
+| Input | MILP objective | Greedy (xP per £m) | In common | Spent | Solve |
+| --- | --- | --- | --- | --- | --- |
+| v0 `xp` (last-5) | 438.2 | 423.5 | 12 of 15 | £87.0m | < 1 s |
+| v1 `xp_components` | 277.2 | 260.2 | 7 of 15 | £93.1m | < 1 s |
+
+Only 5 of 15 players are in both squads: the input matters more than the optimizer. v1 buys Haaland, v0 doesn't. The objectives aren't comparable across inputs (v0's last-5 points are inflated by hot streaks). They're also not predictions of what the squad will score: the optimizer's curse biases them up.
+
+**Shadow price of the budget (re-solve at £90m, £95m, £100m, £105m):** v1 gives 275.1, 277.2, 277.2, 277.2. Above £93.1m an extra £1m is worth **0 xP**, and v0 doesn't spend £87m even with £105m. In real FPL, money is what limits a squad, because premiums are worth what they cost. A budget that doesn't bind means both models squash the top end: they don't predict premiums to outscore mid-priced players by enough. This is the same weakness the planner shows by selling Palmer, and a cheap check to re-run after every model change.
+
+**Planner, real team 2370517 (bank £0.5m, 2 FTs), v1, 6 GWs:**
+- No transfers: 243.1. Best options: +23.0, +22.9, +22.6 (Palmer → Tavernier in all three). With `--lock Palmer Haaland`: +22.3, +22.3, +22.0. The top options are tied within a fraction of a point, far inside model noise, so the choice between them is judgement, not optimization.
+- **Candidate pool:** your 15, the top 25 per position by 6-GW xP and the 5 cheapest per position (about 120 players instead of 674). Same optimum (266.1) with top 15, 25 and 40 as with the full pool, about 2 s per solve instead of about 6 s. Not provably exact, so it's checked rather than assumed.
+- **A bug the checker caught on the first run:** free transfers carried over are modelled as `ft[t+1] <= ft[t] - free[t] + 1` ("≤" because more free transfers never hurt). In the last GW a banked transfer is worth nothing, so the solver may leave `ft` below what the rules give. Decisions were right, the reported count wasn't. Fix: free transfers are now replayed from the chosen transfers after solving (`replay_free_transfers`). Lesson: a slack variable's value is only meaningful where the objective pushes on it.
+
+**Assumptions (in `planner.py`):** prices fixed over the horizon; no chips; banked free transfers worth 0 at the end of the horizon; gains are in xP, not points.
+
+**Next:** the minutes model. Backtest both optimizers on actual points (Phase 4), never on their own xP.
+
 ## 2026-11-24: where the ranking skill lives, and a fair FPL bar
 
 **Question:** to raise Spearman, which component should get the effort? And is the past-season FPL bar (`fpl_xp`, 0.759) a fair target?

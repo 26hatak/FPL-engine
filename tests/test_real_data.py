@@ -202,6 +202,20 @@ def test_wildcard_on_real_data_is_legal():
 
 
 @needs_xp
+def test_planner_on_real_data_is_legal():
+    """Start from the wildcard squad as if you owned it (selling price = price,
+    £0.0m in the bank, 1 free transfer): every option must pass the replay checker."""
+    from planner import candidate_pool, check_transfer_plan, plan_transfers
+    from wildcard import load_inputs, solve_wildcard
+    players, xp_wide = load_inputs(PROCESSED)
+    xp_wide = xp_wide.iloc[:, :4]
+    owned = {p: int(players.at[p, "price"]) for p in solve_wildcard(players, xp_wide).squad}
+    pool = candidate_pool(players, xp_wide, owned)
+    for plan in plan_transfers(owned, 0, 1, pool, xp_wide.loc[pool.index], n_options=2):
+        assert check_transfer_plan(plan, owned, 0, 1, pool, list(xp_wide.columns)) == []
+
+
+@needs_xp
 def test_app_loaders_work_from_published_tables_alone(tmp_path, monkeypatch):
     """What the hosted app will do: no data/processed/, only the release.
     Publish the real tables, serve them from a folder, and check the wildcard
