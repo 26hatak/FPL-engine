@@ -33,8 +33,7 @@ with left:
     pitch(xi, bench, plan.captain[gw], info,
           sub={p: f"{xp.at[p, gw]:.1f} xP|{fixtures.get(p, '')}" for p in plan.squad},
           title=f"GW{gw}, {formation}",
-          subtitle=f"{xp.loc[xi, gw].sum() + xp.at[plan.captain[gw], gw]:.1f} xP this week with the captain's "
-                   "points doubled.", key="wildcard_pitch")
+          subtitle="The captain's points count twice.", key="wildcard_pitch")
 with right:
     m1, m2 = st.columns(2)
     m1.metric("Objective", f"{objective:.1f}", "discounted xP, 6 GWs", delta_color="off")

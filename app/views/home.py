@@ -15,7 +15,6 @@ gw, end = xp.columns[0], xp.columns[-1]
 plan, objective = wildcard_plan()
 fixtures = fixture_labels(gw)
 cost = players.loc[plan.squad, "price"].sum() / 10
-week = xp.loc[plan.starters[gw], gw].sum() + xp.at[plan.captain[gw], gw]
 tr = table("track_record")
 g = gap_interval(tr)
 
@@ -25,7 +24,7 @@ with left:
           sub={p: f"{xp.at[p, gw]:.1f} xP|{fixtures.get(p, '')}" for p in plan.squad},
           title=f"Wildcard of the week, GW{gw}",
           subtitle=f"The best 15 from £100m for GW{gw}–{end}, picked by a mixed-integer program in under a "
-                   f"second. £{cost:.1f}m spent, {week:.1f} xP this week with the captain's points doubled.",
+                   f"second. £{cost:.1f}m spent; the captain's points count twice.",
           key="home_pitch")
 
 with right:
