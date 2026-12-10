@@ -30,4 +30,10 @@ pages = [
     st.Page("views/my_team.py", title="My transfers", icon=":material/swap_horiz:"),
     st.Page("views/the_math.py", title="The math", icon=":material/function:", url_path="math"),
 ]
-st.navigation(pages, position="top").run()
+page = st.navigation(pages, position="top")
+try:                                    # anonymous visit counts (src/usage.py); never blocks the page
+    from common import track
+    track(page.url_path or "home", title=page.title)
+except Exception:
+    pass
+page.run()
