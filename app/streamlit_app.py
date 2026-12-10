@@ -2,7 +2,7 @@
 
     streamlit run app/streamlit_app.py
 
-Five pages, each a file in app/views/. The theme is in .streamlit/config.toml;
+Eight pages, each a file in app/views/. The theme is in .streamlit/config.toml;
 the few styles Streamlit's theme can't set are below.
 """
 import streamlit as st
@@ -26,6 +26,7 @@ pages = [
     st.Page("views/track_record.py", title="Track record", icon=":material/insights:"),
     st.Page("views/model_team.py", title="Watch it play", icon=":material/smart_toy:", url_path="watch"),
     st.Page("views/players.py", title="Players", icon=":material/person_search:"),
+    st.Page("views/picks.py", title="Picks", icon=":material/recommend:"),
     st.Page("views/wildcard.py", title="Wildcard", icon=":material/grid_view:"),
     st.Page("views/my_team.py", title="My transfers", icon=":material/swap_horiz:"),
     st.Page("views/the_math.py", title="The math", icon=":material/function:", url_path="math"),

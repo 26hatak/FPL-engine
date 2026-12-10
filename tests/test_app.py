@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(not (PROCESSED / "track_record.parquet").exists(
 APP = str(Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py")
 
 
-@pytest.mark.parametrize("page", ["views/home.py", "views/track_record.py", "views/players.py",
+@pytest.mark.parametrize("page", ["views/home.py", "views/track_record.py", "views/players.py", "views/picks.py",
                                   "views/wildcard.py", "views/my_team.py", "views/the_math.py",
                                   "views/model_team.py"])
 def test_page_renders(page):
