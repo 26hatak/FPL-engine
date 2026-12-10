@@ -2,6 +2,8 @@
 
 Expected points, a squad optimizer and a transfer planner for Fantasy Premier League, built on daily snapshots of the FPL API.
 
+**Live site: [fplengine.streamlit.app](https://fplengine.streamlit.app)**. Watch the model play its own FPL team week by week ([its official FPL page](https://fantasy.premierleague.com/entry/11399814/history)), plan transfers for your team, and see every formula.
+
 **Track record (2026-27, GW6–14):** ranks players better than FPL's own pre-deadline prediction (`ep_next`) in **9 of 9** gameweeks. Within-position Spearman **0.790 vs 0.764**, MAE **1.06 vs 1.17**. The track record updates daily on the website.
 
 ## What it does
