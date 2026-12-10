@@ -85,21 +85,27 @@ def upload_media(paths: list[Path], tag: str = MEDIA_TAG) -> list[str]:
 
 
 def send_telegram(paths: list[Path], caption: str, note: str = "") -> bool:
-    """The TikTok slides as one album, then the caption as its own message (easy to copy).
-    False when the bot isn't set up."""
+    """The TikTok post, then the caption as its own message (easy to copy).
+    One .mp4 goes as a file (sendDocument: Telegram re-compresses anything sent as a
+    video); slides go as one album. False when the bot isn't set up."""
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not (token and chat):
         return False
     api = f"https://api.telegram.org/bot{token}"
-    media = [{"type": "photo", "media": f"attach://p{k}"} for k in range(len(paths))]
-    files = {f"p{k}": open(p, "rb") for k, p in enumerate(paths)}
-    try:
-        r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media[:10])},
-                          files=files, timeout=120)
-        r.raise_for_status()
-    finally:
-        for f in files.values():
-            f.close()
+    if len(paths) == 1 and Path(paths[0]).suffix == ".mp4":
+        with open(paths[0], "rb") as f:
+            requests.post(f"{api}/sendDocument", data={"chat_id": chat}, files={"document": f},
+                          timeout=300).raise_for_status()
+    else:
+        media = [{"type": "photo", "media": f"attach://p{k}"} for k in range(len(paths))]
+        files = {f"p{k}": open(p, "rb") for k, p in enumerate(paths)}
+        try:
+            r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media[:10])},
+                              files=files, timeout=120)
+            r.raise_for_status()
+        finally:
+            for f in files.values():
+                f.close()
     for text in filter(None, [note, caption]):
         requests.post(f"{api}/sendMessage", data={"chat_id": chat, "text": text}, timeout=60).raise_for_status()
     return True

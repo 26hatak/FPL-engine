@@ -31,7 +31,7 @@ import requests
 import content_posts as cp
 import content_publish as pub
 from app_data import load_table
-from content_render import render_slides
+from content_render import render_slides, web_photos
 from content_script import caption, claude_writer, write_text
 from model_team import load_decisions, latest_events
 
@@ -116,9 +116,12 @@ def build(slot: str, gw: int, tbl, decisions: dict, config: dict) -> cp.PostSpec
 
 
 def make(spec: cp.PostSpec, text: dict) -> dict[str, list[Path]]:
-    """Render the slides for both platforms."""
+    """Slides for both platforms, with player photos (cached in content_out/photos).
+    Slides, not video, on purpose: photo-mode slideshows are what FPL accounts post, and
+    content_render.render_video is there for a post that ever needs motion."""
     folder = OUT / spec.post_id
-    return {p: render_slides(spec, text, folder, p) for p in ("tiktok", "instagram")}
+    photos = web_photos(OUT / "photos")
+    return {p: render_slides(spec, text, folder, p, photos) for p in ("tiktok", "instagram")}
 
 
 def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
