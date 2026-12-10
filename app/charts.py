@@ -142,3 +142,24 @@ def budget_curve(curve: pd.DataFrame, budget: float, height: int = 240) -> alt.T
     label = alt.Chart(now).mark_text(dy=-16, color=INK, fontWeight=600, fontSize=12).encode(
         x="Budget (£m):Q", y="Objective:Q", text=alt.value("your budget"))
     return style(alt.layer(line, points, mark, label).properties(height=height))
+
+
+def season_bars(weeks: pd.DataFrame, height: int = 260) -> alt.TopLevelMixin:
+    """The model team's points per gameweek (green bars) against the FPL average (grey tick),
+    and what the model expected (open circle): the gap between circle and bar is the
+    optimizer's curse made visible."""
+    done = weeks[weeks["finished"]].copy()
+    done["gw"] = done["gw"].astype(int)
+    x = alt.X("gw:O", title="Gameweek", axis=alt.Axis(labelAngle=0))
+    tooltip = [alt.Tooltip("gw:O", title="Gameweek"), alt.Tooltip("points:Q", title="Model team"),
+               alt.Tooltip("fpl_average:Q", title="FPL average"), alt.Tooltip("expected:Q", title="Expected", format=".1f"),
+               alt.Tooltip("fpl_highest:Q", title="Best manager")]
+    bars = alt.Chart(done).mark_bar(size=26, cornerRadiusEnd=4, color=GREEN).encode(
+        x=x, y=alt.Y("points:Q", title="Points", axis=alt.Axis(tickCount=5)), tooltip=tooltip)
+    labels = alt.Chart(done).mark_text(dy=-8, color=INK, fontWeight=700, fontSize=12).encode(
+        x=x, y="points:Q", text="points:Q")
+    avg = alt.Chart(done).mark_tick(color=FPL_GREY, thickness=3, size=34).encode(x=x, y="fpl_average:Q",
+                                                                                  tooltip=tooltip)
+    expected = alt.Chart(done).mark_point(color=INK, size=60, strokeWidth=2, filled=False).encode(
+        x=x, y="expected:Q", tooltip=tooltip)
+    return style(alt.layer(bars, avg, expected, labels).properties(height=height))

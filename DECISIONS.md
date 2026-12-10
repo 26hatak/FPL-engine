@@ -2,6 +2,22 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-09 (model team): the model plays FPL in public
+
+**Why:** a walk-forward Spearman is a statistic; a team with a season score is a result anyone can check, and it tests the whole chain (xP → optimizer → transfers → points) instead of only the ranking.
+
+**What:** `src/model_team.py` + the "Model team" page.
+- **GW15 (first week): a wildcard from £100m.** Expected 54.8 points with Barnes captain, £0.8m left. Decided Dec 9, 23:04 UTC, 62 h before the deadline (forced, as the first squad).
+- **Every week after:** the daily job decides in its first run within 48 h of the deadline, using the transfer planner on the team's real state (selling prices, bank, banked free transfers) and making only this week's moves. Hits are allowed when the planner thinks they pay. Commits `data/model_team/gwNN.json`; never edited afterwards.
+- **Scored like FPL:** auto-subs (first bench player who played, if 1 GK / 3+ DEF / 1+ FWD still holds; GK only for GK), captain doubles or the vice-captain if he didn't play, −4 per hit. Compared with FPL's average and highest score each week, and with its own expected points (the gap = the optimizer's curse, measured).
+- **Mirror:** the same moves on a real FPL team for an official rank (`data/model_team/config.json`). Entered by hand, so the paper team is the record.
+
+**"Watch it play" page (replaces the plain Model team page):** a gameweek picker replays each week in four steps: what it knew (data time, hours before the deadline, bank, free transfers), the transfers (each out → in with both players' xP over the planning horizon), the captain against the next two options, and what happened (points, captain points, auto-subs, against expected and the FPL average). To make that possible each decision now saves its reasons: `xp_horizon` (squad and sold players), `horizon_gws`, `captain_options`, `xp_as_of`. GW15 was re-decided to include them before it was ever committed; same squad, as the solver is deterministic. Checked on a throwaway two-week history (GW14 scored with real points: 55, one auto-sub; GW15 with one forced transfer), never committed.
+
+**Why 48 h:** late enough for most team news (press conferences are 1–2 days before), early enough to copy the moves to the real team. **No chips yet.**
+
+**Tests:** `tests/test_model_team.py`: auto-subs (formation, GK-for-GK, no one played), captain/vice, hits, free-transfer banking up to 5, the decision window, and real-data decisions for the first two weeks that pass both independent rule checkers.
+
 ## 2026-12-09 (math page): "Where the numbers come from"
 
 **Why:** in an interview, "how is xP calculated?" is the first question. A page that answers it with the real formulas, and a worked example a person can check by hand, beats explaining it from memory.
