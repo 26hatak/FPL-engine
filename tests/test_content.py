@@ -385,3 +385,15 @@ def test_instagram_setup_picks_the_page_with_instagram():
     assert setup.pick_page(accounts) == ("B", "17841", "FPL Engine")
     with pytest.raises(SystemExit):
         setup.pick_page({"data": [{"name": "Other page", "access_token": "A"}]})
+
+
+def test_telegram_setup_finds_the_private_chat():
+    import content_setup_telegram as tg
+    updates = {"ok": True, "result": [
+        {"message": {"chat": {"id": 111, "type": "private", "first_name": "Old"}}},
+        {"message": {"chat": {"id": -500, "type": "group", "title": "Some group"}}},
+        {"message": {"chat": {"id": 222, "type": "private", "first_name": "Me"}}},
+    ]}
+    assert tg.pick_chat(updates) == (222, "Me")
+    with pytest.raises(SystemExit):
+        tg.pick_chat({"ok": True, "result": []})

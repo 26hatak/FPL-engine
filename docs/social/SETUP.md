@@ -9,22 +9,21 @@ Do the parts in this order. Each one works on its own: whatever isn't set up yet
 
 TikTok only lets audited apps post publicly, so each TikTok slideshow is sent to you on Telegram; you post it with a few taps (and pick a trending sound, which the API couldn't do anyway).
 
-1. Install Telegram, open a chat with **@BotFather**, send `/newbot`, give it a name (`FPL Engine Posts`) and a username ending in `bot`. It replies with a **token**.
-2. Open your new bot, press **Start**, send it any message.
-3. In a browser, open `https://api.telegram.org/bot<TOKEN>/getUpdates` (your token in place of `<TOKEN>`). Find `"chat":{"id":` followed by a number: that's your **chat ID**.
-4. In the project folder, save both as GitHub secrets. Each command asks you to paste the value:
+1. Install Telegram on your phone and sign up with your phone number.
+2. Open BotFather: on your phone, tap **https://t.me/BotFather** (it opens Telegram), or search Telegram for `BotFather` and pick the one with the **blue check mark** (there are fakes). Tap **Start**.
+3. Send `/newbot`. When asked, send a name (`FPL Engine Posts`), then a username that ends in `bot` (e.g. `fpl_engine_posts_bot`; try another if it's taken). BotFather replies with a **token** (`123456:ABC...`). Keep it secret: anyone with it controls the bot.
+4. Tap the link to your new bot in that reply, press **Start**, and send it any message ("hi").
+5. On the laptop, in the project folder, run the script below and paste the token when asked (hidden as you type). It finds your chat ID, saves both GitHub secrets and sends you a test message:
 
 ```bash
-gh secret set TELEGRAM_BOT_TOKEN
+source .venv/bin/activate && python src/content_setup_telegram.py
 ```
 
-```bash
-gh secret set TELEGRAM_CHAT_ID
-```
+If Telegram pings you with "FPL Engine is connected", you're done.
 
 ## 2. TikTok account (5 min)
 
-1. Make a new TikTok account, e.g. `@fplengine`.
+1. Make a new TikTok account: `@fpl_engine` (`@fplengine` is taken).
 2. Bio: `An AI plays FPL in public 🤖 Free transfer plan for your team: fplengine.streamlit.app`. A clickable bio link needs 1,000 followers on a personal account, so the address is written out until then.
 3. Nothing else: no developer app needed while posts go through your phone.
 
@@ -32,7 +31,7 @@ gh secret set TELEGRAM_CHAT_ID
 
 ## 3. Instagram (15–20 min, the fiddly one)
 
-1. **Account.** Make an Instagram account (e.g. `@fplengine`). Settings → *Account type and tools* → *Switch to professional account* → **Creator**. Put `fplengine.streamlit.app` in the bio's link field (Instagram allows it at any follower count).
+1. **Account.** Make a new Instagram account, `@fpl_engine` (not your personal one; a Gmail `+fplengine` address keeps it separate). Settings → *Account type and tools* → *Switch to professional account* → **Creator**. Put `fplengine.streamlit.app` in the bio's link field (Instagram allows it at any follower count).
 2. **Facebook Page.** Instagram's posting API only works through a Facebook Page. Create one at facebook.com/pages/create (name: FPL Engine), then link it: in Instagram, *Settings → Accounts Center → Accounts → Add accounts*, or on the Page, *Settings → Linked accounts → Instagram*.
 3. **Meta developer app.** At developers.facebook.com: *My Apps → Create app*, use case **Other**, type **Business**, name it `FPL Engine Poster`. In the app, add the **Instagram** product and choose *API setup with Facebook login*. Copy the **App ID** and **App secret** (*App settings → Basic*). The app can stay in development mode: you're its admin, and it only posts to your own account.
 4. **Short token.** Open the Graph API Explorer (developers.facebook.com/tools/explorer), pick your app, and add these permissions: `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `business_management`. Click **Generate Access Token**, log in, and tick your Page and Instagram account. Copy the token.
