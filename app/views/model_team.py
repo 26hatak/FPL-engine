@@ -98,9 +98,10 @@ left, right = st.columns([11, 9], gap="large")
 with left:
     pitch([p for p in starters if p in info.index], [p for p in bench if p in info.index], captain, info,
           sub=sub, new=bought, title="Its team",
-          subtitle=f"Expected {row['expected']:.1f} points with the captain doubled"
-                   + (f", after −{4 * int(row['hits'])} for hits" if row["hits"] else "") + ".",
-          key=f"watch_pitch_{gw}")
+          subtitle="The captain's points count twice"
+                   + (f"; −{4 * int(row['hits'])} for hits" if row["hits"] else "") + ".",
+          key=f"watch_pitch_{gw}", predicted=None if row["finished"] else float(row["expected"]),
+          scored=int(row["points"]) if row["finished"] else None)
 
 with right:
     st.markdown("### How it decided")
