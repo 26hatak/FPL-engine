@@ -2,6 +2,28 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-10 (content agent): social posts that can't state a wrong number
+
+**Why:** the website needs visitors. FPL players live on TikTok and Instagram, and the engine already makes the numbers those accounts post by hand.
+
+**Research (TikTok pages read Dec 9, GW15 week; `docs/social/research.md`):**
+- CantWinFPL (68.6K followers) posts the same 5 slots every gameweek, 33K–157K views each; "Avoid These Popular Players" is the best (157K, 124K, 126K for GW15/14/13).
+- FPL Mate: routine tips 2.5K–63K, "I am 12th in the WORLD" 168K: results and receipts spike.
+- `#fpl` is shared with a Vietnamese esports team (about half the tag page), so it always goes with `#fantasypremierleague #fpltips #fplcommunity #gwNN`.
+- `#fplforfeit` is mostly school mini-league accounts ("yr11 fpl forfeits"). **Not clipping those:** private people, often minors, and reposting is a copyright takedown.
+
+**What:** `src/content_posts.py` (tables → `PostSpec`: rows and every number the post may show), `src/content_script.py` (hook + body: Claude Opus 5.5 at low effort when `ANTHROPIC_API_KEY` is set, else a template; `check_text` rejects any number or capitalised name not in the spec, and any failure falls back to the template), `src/content_render.py` (Pillow slides, 1080×1920 TikTok and 1080×1350 Instagram), `src/content_publish.py` (Instagram Graph API carousel; Telegram album to the owner's phone for TikTok; GitHub issues for approval), `src/content_run.py` (calendar + `data/content/posted.json`), `.github/workflows/content.yml` (after each successful data run) and `content-approve.yml` (comment "post" on an approval issue).
+
+**Calendar** (days before the deadline; a slot posts only inside its own window, so a squeezed midweek gameweek skips stale posts; ≤ 2 posts a run): results ≤ 5 (once last GW is finished), avoid ≤ 3.6, targets ≤ 2.6, captain ≤ 1.6, the AI's team as soon as the model team decides. Daily job at 07:17 UTC + Saturday deadline → Tue results, Wed avoid, Thu targets, Fri captain + AI team.
+
+**Avoid rule:** owned ≥ 15%, not injured/suspended/unavailable (everyone knows to avoid those; doubtful players stay with FPL's news), and a same-position player within +£0.5m is predicted ≥ 2 points more over 6 GWs. GW15 example: Calafiori (42% owned) 15.0 vs Hill (£5.8m) 27.5.
+
+**Changed during the build:** voiced videos → slideshows for every weekly post (the owner's call; the top account is a face-cam creator, so an AI voice over cards is a weaker copy, while list content suits swiping and a trending sound can be added by hand on TikTok). ElevenLabs dropped; voice only for one-off story ideas.
+
+**Platform limits:** TikTok's Content Posting API makes unaudited apps post private-only, so TikTok goes to the phone (a few taps, including picking a sound). Instagram's API needs a professional account linked to a Facebook Page; a Page token made from a long-lived user token doesn't expire (`src/content_setup_instagram.py` makes it and stores it as a GitHub secret).
+
+**Tests:** `tests/test_content.py` (26): six-week sums, blank-GW labels, avoid/targets/captain/AI-team/results picks on hand-checkable data, every shown value in `spec.numbers`, the checker rejecting invented numbers and names, writer fallbacks (bad JSON, API error), slide sizes, the weekly calendar, Instagram create → poll → publish order (mocked), per-platform records. Not yet run against the real Instagram, Telegram or Claude APIs (no accounts yet).
+
 ## 2026-12-10: the model team plans its future transfers from week one
 
 **Why:** the model team's first week used the wildcard optimizer, which holds one squad for all six weeks: it values a player by his six-week total and never plans a transfer. But the team *will* make a free transfer every week, so the first squad should be chosen knowing that. A player whose good run starts next week can be bought next week; this week's slot can go to someone with a good fixture now. (From the second week on, the planner already did this: it plans six weeks of transfers on each week's own xP and makes only this week's moves.)

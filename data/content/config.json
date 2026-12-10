@@ -1,0 +1,5 @@
+{
+ "approval_until": "2026-12-24",
+ "creators": [],
+ "_how": "approval_until: posts that name a creator wait for a 'post' comment on their GitHub issue until this date. creators: [{\"name\": \"FPL Mate\", \"entry\": 1234567}] adds their real FPL team to the weekly results post (entry = their public FPL team ID). Empty until their IDs are confirmed."
+}

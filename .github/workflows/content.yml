@@ -1,0 +1,69 @@
+name: content
+
+# The content agent (src/content_run.py): after each successful daily data run,
+# make whatever social post is due and send it out. Separate from the data job
+# on purpose: a social-media API being down must never make the data job red.
+on:
+  workflow_run:
+    workflows: ["fpl-snapshot"]
+    types: [completed]
+  workflow_dispatch:           # "Run workflow" button: make one slot now, or test without posting
+    inputs:
+      slot:
+        description: "Slot to make now (avoid, targets, captain, ai_team, results); blank = whatever is due"
+        required: false
+        default: ""
+      dry_run:
+        description: "Make the slides only, post nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write              # commit data/content/posted.json, upload images to a release
+  issues: write                # approval issues
+
+concurrency: content           # never two runs posting at once
+
+jobs:
+  post:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main            # the data job pushed new commits after this run was queued
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Make and post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          args=()
+          [ -n "$SLOT" ] && args+=(--slot "$SLOT")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          python src/content_run.py "${args[@]}"
+      - name: Keep the slides from this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: slides
+          path: content_out/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Commit what was posted
+        run: |
+          git config user.name "content-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/content
+          git diff --cached --quiet || git commit -m "content: posted $(date -u +%F)"
+          git pull --rebase
+          git push

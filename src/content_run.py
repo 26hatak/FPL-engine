@@ -1,0 +1,219 @@
+"""The content agent: each day, make and post whatever social post is due.
+
+    python src/content_run.py                 make and post today's due posts
+    python src/content_run.py --dry-run       make them into content_out/, post nothing
+    python src/content_run.py --slot captain --dry-run     one slot now, whatever the day
+    python src/content_run.py --approve gw16-results       post one that waited for approval
+
+Runs in .github/workflows/content.yml after the daily data job. The weekly
+calendar (days before the gameweek deadline), copied from what works on FPL
+TikTok (docs/social/research.md):
+
+    results   last week's receipts       ~4 days before (once the GW is finished)
+    avoid     popular players to avoid   ~3 days before
+    targets   transfer targets           ~2 days before
+    captain   best captain               ~1 day before
+    ai_team   the AI's moves             as soon as the model team has decided
+
+data/content/posted.json remembers what went where, so a re-run never posts
+twice, and a run that dies half way resumes where it stopped.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import requests
+
+import content_posts as cp
+import content_publish as pub
+from app_data import load_table
+from content_render import render_slides
+from content_script import caption, claude_writer, write_text
+from model_team import load_decisions, latest_events
+
+DATA = Path("data/content")
+POSTED = DATA / "posted.json"
+CONFIG = DATA / "config.json"
+QUEUE = DATA / "queue"
+OUT = Path("content_out")
+
+CHAIN = [("avoid", 3.6), ("targets", 2.6), ("captain", 1.6)]   # each slot's day window opens here
+RESULTS_WINDOW = (1.0, 5.0)
+PRIORITY = ["ai_team", "captain", "targets", "avoid", "results"]
+MAX_PER_RUN = 2
+FPL = "https://fantasy.premierleague.com/api"
+HEADERS = {"User-Agent": "fpl-engine (+https://github.com/26hatak/FPL-engine)"}
+
+
+def due_slots(now: datetime, deadline: datetime, gw: int, posted: set[str],
+              decision_exists: bool, prev_finished: bool) -> list[str]:
+    """Slots to post in this run, most urgent first, at most MAX_PER_RUN.
+
+    A chain slot is due only inside its own window (from its opening until the
+    next slot's), so a squeezed midweek gameweek skips stale posts instead of
+    dumping all of them at once."""
+    days = (deadline - now).total_seconds() / 86400
+    if days <= 0:
+        return []
+    due = []
+    if decision_exists:
+        due.append("ai_team")
+    for k, (slot, opens) in enumerate(CHAIN):
+        closes = CHAIN[k + 1][1] if k + 1 < len(CHAIN) else 0.0
+        if closes < days <= opens:
+            due.append(slot)
+    if prev_finished and RESULTS_WINDOW[0] < days <= RESULTS_WINDOW[1]:
+        due.append("results")
+    due = [s for s in PRIORITY if s in due and f"gw{gw}-{s}" not in posted]
+    return due[:MAX_PER_RUN]
+
+
+def load_json(path: Path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def record(path: Path, post_id: str, platform: str, value) -> None:
+    """Write as soon as each platform succeeds: a crash can't cause a double post."""
+    data = load_json(path, {})
+    data.setdefault(post_id, {})[platform] = value
+    data[post_id]["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+
+
+def creator_points(creators: list[dict], gw: int) -> list[dict]:
+    """Each creator's points for gw (after hits) from their public FPL team."""
+    out = []
+    for c in creators:
+        hist = requests.get(f"{FPL}/entry/{c['entry']}/history/", headers=HEADERS, timeout=30).json()["current"]
+        row = next((h for h in hist if h["event"] == gw), None)
+        if row:
+            out.append({"name": c["name"], "points": row["points"] - row["event_transactions_cost"]})
+    return out
+
+
+def build(slot: str, gw: int, tbl, decisions: dict, config: dict) -> cp.PostSpec | None:
+    if slot == "avoid":
+        return cp.avoid_popular(tbl)
+    if slot == "targets":
+        return cp.transfer_targets(tbl)
+    if slot == "captain":
+        return cp.best_captain(tbl)
+    if slot == "ai_team":
+        return cp.ai_team(decisions[gw], tbl) if gw in decisions else None
+    if slot == "results":
+        mt = load_table("model_team_gw")
+        rows = mt[mt["gw"] == gw - 1]
+        if rows.empty:
+            return None
+        creators = creator_points(config.get("creators", []), gw - 1)
+        return cp.results(rows.iloc[0].to_dict(), load_table("track_record"), creators)
+    raise ValueError(slot)
+
+
+def make(spec: cp.PostSpec, text: dict) -> dict[str, list[Path]]:
+    """Render the slides for both platforms."""
+    folder = OUT / spec.post_id
+    return {p: render_slides(spec, text, folder, p) for p in ("tiktok", "instagram")}
+
+
+def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
+    """Instagram carousel + TikTok hand-off; each recorded as it succeeds."""
+    done = load_json(POSTED, {}).get(spec.post_id, {})
+    ig = pub.Instagram.from_env()
+    if ig and "instagram" not in done:
+        urls = pub.upload_media(slides["instagram"])
+        record(POSTED, spec.post_id, "instagram", ig.post_carousel(urls, caption(spec, text, "instagram")))
+        print(f"  instagram: posted {spec.post_id}")
+    elif not ig:
+        print("  instagram: IG_TOKEN / IG_USER_ID not set, skipped")
+    if "tiktok" not in done:
+        note = (f"TikTok post: {spec.title}\nSave the {len(slides['tiktok'])} photos, open TikTok → + → "
+                f"photos, pick them in order, add a trending sound, paste the caption below, post.")
+        if pub.send_telegram(slides["tiktok"], caption(spec, text, "tiktok"), note):
+            record(POSTED, spec.post_id, "tiktok", "sent to phone")
+            print(f"  tiktok: sent {spec.post_id} to Telegram")
+        else:
+            print("  tiktok: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set, skipped")
+
+
+def needs_approval(spec: cp.PostSpec, config: dict, today: date) -> bool:
+    until = config.get("approval_until")
+    return spec.names_creator and bool(until) and today <= date.fromisoformat(until)
+
+
+def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = None) -> list[str]:
+    now = now or datetime.now(timezone.utc)
+    config = load_json(CONFIG, {})
+    posted = set(load_json(POSTED, {}))
+    events = latest_events()
+    upcoming = events[events["deadline_time"] > now].sort_values("gw")
+    if upcoming.empty:
+        return []
+    gw, deadline = int(upcoming.iloc[0]["gw"]), upcoming.iloc[0]["deadline_time"].to_pydatetime()
+    decisions = load_decisions()
+    prev = events[events["gw"] == gw - 1]
+    prev_finished = bool(len(prev)) and bool(prev.iloc[0]["finished"])
+    slots = [slot] if slot else due_slots(now, deadline, gw, posted, gw in decisions, prev_finished)
+    if not slots:
+        print(f"GW{gw}: nothing due ({(deadline - now).total_seconds() / 86400:.1f} days to the deadline)")
+        return []
+    tbl = cp.player_table(load_table("xp_components"), load_table("players"), load_table("teams"),
+                          load_table("prices"))
+    writer = claude_writer()
+    made = []
+    for s in slots:
+        spec = build(s, gw, tbl, decisions, config)
+        if spec is None:
+            print(f"{s}: nothing to post")
+            if not dry_run and not slot:
+                record(POSTED, f"gw{gw}-{s}", "skipped", "no data")
+            continue
+        text = write_text(spec, writer)
+        slides = make(spec, text)
+        made.append(spec.post_id)
+        print(f"{spec.post_id}: {spec.title} | hook: {text['hook']}")
+        if dry_run:
+            print("  " + str(slides["instagram"][0].parent))
+            continue
+        if needs_approval(spec, config, now.date()):
+            QUEUE.mkdir(parents=True, exist_ok=True)
+            (QUEUE / f"{spec.post_id}.json").write_text(json.dumps({"spec": spec.to_dict(), "text": text},
+                                                                   indent=1, ensure_ascii=False))
+            urls = pub.upload_media(slides["instagram"])
+            record(POSTED, spec.post_id, "approval", pub.open_approval_issue(spec.post_id, urls,
+                                                                            caption(spec, text, "instagram")))
+            print("  waiting for approval")
+            continue
+        publish(spec, text, slides)
+    return made
+
+
+def approve(post_id: str) -> None:
+    """Post a queued post exactly as it was shown in its approval issue."""
+    path = QUEUE / f"{post_id}.json"
+    saved = json.loads(path.read_text())
+    spec, text = cp.PostSpec.from_dict(saved["spec"]), saved["text"]
+    publish(spec, text, make(spec, text))
+    path.unlink()
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--dry-run", action="store_true", help="make the slides, post nothing")
+    ap.add_argument("--slot", choices=PRIORITY, help="make this slot now, whatever the day")
+    ap.add_argument("--approve", metavar="POST_ID", help="publish a post that waited for approval")
+    args = ap.parse_args(argv)
+    if args.approve:
+        approve(args.approve)
+    else:
+        run(dry_run=args.dry_run, slot=args.slot)
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).parent))
+    main()

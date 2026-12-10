@@ -1,0 +1,54 @@
+name: content-approve
+
+# A post that names a real FPL creator waits as an issue labelled
+# content-approval (first two weeks only). When the repo owner comments "post"
+# on it, this publishes exactly what the issue shows and closes the issue.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: content
+
+jobs:
+  approve:
+    if: >-
+      contains(github.event.issue.labels.*.name, 'content-approval') &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.login == github.repository_owner &&
+      startsWith(github.event.comment.body, 'post')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Publish the approved post
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.issue.title }}     # passed as data, never pasted into the script
+          ISSUE: ${{ github.event.issue.number }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          post_id="${TITLE#Approve post: }"
+          [[ "$post_id" =~ ^gw[0-9]+-[a-z_]+$ ]] || { echo "bad post id: $post_id"; exit 1; }
+          python src/content_run.py --approve "$post_id"
+          gh issue close "$ISSUE" --comment "Posted."
+      - name: Commit what was posted
+        run: |
+          git config user.name "content-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/content
+          git diff --cached --quiet || git commit -m "content: approved post"
+          git pull --rebase
+          git push
