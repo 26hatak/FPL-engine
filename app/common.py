@@ -107,6 +107,26 @@ def as_of() -> str:
 def footer() -> None:
     st.divider()
     st.caption(f"Data as of {as_of()}. Unofficial: not affiliated with the Premier League or FPL. "
-               "Team import is read-only and never asks for a password. Player photos, shirts and badges "
+               "Team import is read-only and never asks for a password. Visits are counted anonymously: no cookies, "
+               "no IP addresses, no team IDs. Player photos, shirts and badges "
                "© the Premier League, loaded from its own servers. "
                "[Source code](https://github.com/26hatak/FPL-engine)")
+
+
+def track(name: str, event: bool = False, title: str = "", key: str = "") -> None:
+    """Count a page view or an event once per visit, anonymously (src/usage.py).
+    `key` lets one event count again when what it's about changes (e.g. a new
+    team), without that thing ever being sent."""
+    import uuid
+
+    import usage
+    state = st.session_state
+    visit = state.setdefault("_visit_id", uuid.uuid4().hex)
+    if not usage.first_time(state.setdefault("_tracked", set()), f"{name}|{key}"):
+        return
+    try:
+        agent = st.context.headers.get("User-Agent", "")
+    except Exception:
+        agent = ""
+    usage.send_in_background(usage.config(st.secrets),
+                             [usage.hit(name, visit, agent, event=event, title=title)])

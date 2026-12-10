@@ -2,7 +2,7 @@ import re
 
 import pandas as pd
 import streamlit as st
-from common import PROCESSED, fixture_labels, footer, player_info
+from common import PROCESSED, fixture_labels, footer, player_info, track
 from pitch import pitch
 
 from fpl_sync import FplApiError, TeamNotFound, sync_team
@@ -61,6 +61,7 @@ except TeamNotFound:
 except FplApiError as exc:
     st.error(f"The FPL API didn't answer ({exc}). It's often busy around deadlines: try again in a minute.")
     st.stop()
+track("team-import", event=True, key=str(entry_id))   # counts the import; the ID itself is never sent
 
 info = player_info()
 squad = t.to_frame().set_index("player_code")
@@ -111,6 +112,7 @@ try:
 except ValueError as exc:
     st.error(str(exc))
     st.stop()
+track("transfer-plan", event=True, key=repr(request))
 
 pool, xp = result.players, result.xp_wide
 gws = list(xp.columns)
