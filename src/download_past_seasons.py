@@ -24,7 +24,7 @@ FILES = {
 RAW = Path("data/raw/vaastav")
 
 session = requests.Session()
-session.headers.update({"User-Agent": "fpl-engine student project (26hatak@gmail.com)"})
+session.headers.update({"User-Agent": "fpl-engine (+https://github.com/26hatak/FPL-engine)"})
 
 
 def save(text: str, path: Path) -> None:

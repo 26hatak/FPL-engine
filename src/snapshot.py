@@ -24,8 +24,8 @@ BASE = "https://fantasy.premierleague.com/api"
 RAW = Path("data/raw")
 
 session = requests.Session()
-# Identify yourself politely; put your own contact here.
-session.headers.update({"User-Agent": "fpl-engine student project (26hatak@gmail.com)"})
+# Identify the project politely, without a personal email (this repo is public).
+session.headers.update({"User-Agent": "fpl-engine (+https://github.com/26hatak/FPL-engine)"})
 
 
 def get(path: str) -> dict:
