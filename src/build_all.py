@@ -14,6 +14,7 @@ import build_player_match
 import build_snapshots
 import predict_baseline
 import predict_components
+import model_team
 import track_record
 
 if __name__ == "__main__":
@@ -25,3 +26,4 @@ if __name__ == "__main__":
     build_player_fixture.main() # player_gw + fixtures + roster -> player_fixture (played + future)
     predict_components.main()   # player_fixture + scoring.yaml -> xp_components (v1, decomposed)
     track_record.main()         # v1 vs FPL ep_next vs last-5 on each finished GW (the website's track record)
+    model_team.build_tables()   # the model's own team: decisions in data/model_team/, scored with real points

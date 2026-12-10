@@ -19,7 +19,8 @@ APP = str(Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py")
 
 
 @pytest.mark.parametrize("page", ["views/home.py", "views/track_record.py", "views/players.py",
-                                  "views/wildcard.py", "views/my_team.py", "views/the_math.py"])
+                                  "views/wildcard.py", "views/my_team.py", "views/the_math.py",
+                                  "views/model_team.py"])
 def test_page_renders(page):
     at = AppTest.from_file(APP, default_timeout=60).run()
     at.switch_page(page).run()

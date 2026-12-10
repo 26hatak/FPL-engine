@@ -33,6 +33,15 @@ jobs:
       # makes the run red and GitHub emails you; the data above is already saved.
       - run: python src/build_all.py
       - run: python -m pytest -q
+      # The model's own team: in the first run within 48 h of a deadline, pick this
+      # week's moves and commit them. The commit time proves they came before the matches.
+      - run: python src/model_team.py
+      - name: Commit the model team's decision
+        run: |
+          git add data/model_team
+          git diff --cached --quiet || git commit -m "model team: decision $(date -u +%F)"
+          git pull --rebase
+          git push
       # Publish the app's tables. A step runs only if every step above
       # succeeded, so a red build or test run never replaces good data.
       - run: python src/publish.py

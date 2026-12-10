@@ -1,0 +1,4 @@
+{
+ "fpl_entry_id": null,
+ "note": "The real FPL team that mirrors the model team. Set fpl_entry_id once it exists; the website then shows its official points and rank."
+}

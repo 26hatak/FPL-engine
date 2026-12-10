@@ -32,7 +32,7 @@ from build_player_match import CURRENT_SEASON
 PROCESSED = Path("data/processed")
 PUBLISH = Path("publish")
 TABLES = ["xp", "fixtures", "teams", "players"]   # must exist
-OPTIONAL = ["xp_components", "track_record"]      # published when present
+OPTIONAL = ["xp_components", "track_record", "model_team_picks", "model_team_gw"]      # published when present
 
 
 def latest_prices(players_daily: pd.DataFrame) -> pd.DataFrame:
