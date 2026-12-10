@@ -1,0 +1,234 @@
+"""What each social post says, as numbers: the engine's tables -> a PostSpec.
+
+Run nothing here directly; src/content_run.py calls these.
+
+Why this file holds only numbers: the words around them are written later
+(content_script.py, possibly by Claude), and a writer can get a number wrong.
+So every number a post may show is decided here, from tested tables, and
+recorded in `spec.numbers`. The script checker rejects any script that says a
+number or a name this file didn't put in the spec.
+
+The weekly slots copy the calendar that works for the biggest FPL TikTok
+accounts (docs/social/research.md): avoid these popular players, transfer
+targets, best captain, the AI's team, and last week's results.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+
+import pandas as pd
+
+HORIZON = 6                      # gameweeks summed for "over the next 6"
+TAGS = ["#fpl", "#fantasypremierleague", "#fpltips", "#fplcommunity"]
+POSITIONS = ["DEF", "MID", "FWD", "GK"]   # order shown in transfer targets
+
+
+@dataclass
+class Row:
+    """One player (or one line) on a card: big name, small club, big value, small detail."""
+    name: str
+    club: str
+    value: str
+    detail: str = ""
+    tag: str = ""                # the small label above the name ("CAPTAIN"); "#1", "#2"... when empty
+
+
+@dataclass
+class PostSpec:
+    slot: str                    # avoid | targets | captain | ai_team | results
+    gw: int
+    title: str                   # the video's title, in the format that works: "... For FPL GW15🚨"
+    hook: str                    # the first card's big line
+    rows: list[Row]
+    numbers: list[float]         # every number the post may say (as displayed)
+    names: list[str]             # every name / club the post may say
+    names_creator: bool = False  # names a real FPL creator -> needs approval at first
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def post_id(self) -> str:
+        return f"gw{self.gw}-{self.slot}"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PostSpec":
+        return cls(**{**d, "rows": [Row(**r) for r in d["rows"]]})
+
+
+def hashtags(gw: int, platform: str) -> list[str]:
+    """#fpl alone is shared with a Vietnamese esports team on TikTok, so it always
+    travels with FPL-only tags, plus the gameweek tag people search."""
+    tags = TAGS + [f"#gw{gw}"]
+    return tags + ["#fpltok"] if platform == "tiktok" else tags
+
+
+def player_table(xpc: pd.DataFrame, players: pd.DataFrame, teams: pd.DataFrame,
+                 prices: pd.DataFrame) -> pd.DataFrame:
+    """One row per player: name, club, position, price (£m), owned (%), xp_gw (next
+    gameweek), xp6 (next 6 summed), fixture ("BBB (H)", "no match" in a blank),
+    status (FPL's a/d/i/s/u) and news.
+
+    The next gameweek is the first one in xpc (xp_components holds the coming 6)."""
+    gw = int(xpc["gw"].min())
+    season = xpc["season"].iloc[0]
+    clubs = teams[teams["season"] == season].set_index("team_code")["team_short"]
+    names = players[players["season"] == season].drop_duplicates("player_code").set_index("player_code")["web_name"]
+    window = xpc[xpc["gw"].between(gw, gw + HORIZON - 1)]
+    first = xpc[xpc["gw"] == gw].set_index("player_code")
+
+    def label(opp, home):
+        opp, home = list(opp), list(home)
+        return " + ".join(f"{clubs.get(o, o)} ({'H' if h else 'A'})" for o, h in zip(opp, home)) or "no match"
+
+    out = pd.DataFrame({
+        "position": first["position"],
+        "club": first["team_code"].map(clubs),
+        "xp_gw": first["xp"],
+        "xp6": window.groupby("player_code")["xp"].sum(),
+        "fixture": [label(o, h) for o, h in zip(first["opponent"], first["home"])],
+    })
+    pr = prices.set_index("player_code")
+    for col, default in (("status", "a"), ("news", "")):
+        if col not in pr:
+            pr[col] = default
+    out = out.join(names.rename("name"), how="inner").join(
+        pr[["now_cost", "selected_by_percent", "status", "news"]], how="inner")
+    out["news"] = out["news"].fillna("")
+    out["price"] = out.pop("now_cost") / 10
+    out["owned"] = pd.to_numeric(out.pop("selected_by_percent"), errors="coerce").fillna(0.0)
+    out.attrs["gw"] = gw
+    return out
+
+
+def _r1(x: float) -> float:
+    return round(float(x), 1)
+
+
+def avoid_popular(tbl: pd.DataFrame, min_owned: float = 15.0, n: int = 3,
+                  min_gap: float = 2.0, price_slack: float = 0.5) -> PostSpec | None:
+    """Popular players (owned by >= min_owned %) that the model rates well below
+    someone at the same position who costs no more than £0.5m extra.
+
+    The gap is over the next 6 gameweeks, so one bad fixture doesn't make a
+    player "avoid". Injured, suspended and unavailable players are left out:
+    everyone already knows to avoid them, so they'd waste a slide. Doubtful
+    ones stay, with FPL's news. None when nobody qualifies (the slot is skipped)."""
+    gw = tbl.attrs["gw"]
+    picks = []
+    fit = tbl[(tbl["owned"] >= min_owned) & tbl["status"].isin(["a", "d"])]
+    for code, p in fit.iterrows():
+        alts = tbl[(tbl["position"] == p["position"]) & (tbl.index != code) & (tbl["price"] <= p["price"] + price_slack)]
+        if alts.empty:
+            continue
+        best = alts.loc[alts["xp6"].idxmax()]
+        if best["xp6"] - p["xp6"] >= min_gap:
+            picks.append((best["xp6"] - p["xp6"], p, best))
+    if not picks:
+        return None
+    picks = sorted(picks, key=lambda t: -t[0])[:n]
+    rows, numbers, names = [], [], []
+    for _, p, b in picks:
+        news = f"{p['news']} · " if p["status"] == "d" and p["news"] else ""
+        rows.append(Row(p["name"], p["club"], f"{p['xp6']:.1f} pts",
+                        f"{news}{p['owned']:.0f}% own him · {b['name']} (£{b['price']:.1f}m): {b['xp6']:.1f}"))
+        numbers += [_r1(p["xp6"]), float(round(p["owned"])), _r1(b["price"]), _r1(b["xp6"])]
+        names += [p["name"], p["club"], b["name"], b["club"]]
+    return PostSpec("avoid", gw, f"Avoid These Popular Players For FPL GW{gw}🚨",
+                    f"Don't buy these {len(rows)} for GW{gw}", rows, numbers + [gw, len(rows), HORIZON], names,
+                    extra={"basis": f"predicted points over GW{gw}-{gw + HORIZON - 1}"})
+
+
+def transfer_targets(tbl: pd.DataFrame) -> PostSpec:
+    """The highest predicted total over the next 6 gameweeks at each position."""
+    gw = tbl.attrs["gw"]
+    rows, numbers, names = [], [], []
+    for pos in POSITIONS:
+        group = tbl[tbl["position"] == pos]
+        if group.empty:
+            continue
+        p = group.loc[group["xp6"].idxmax()]
+        rows.append(Row(p["name"], p["club"], f"{p['xp6']:.1f} pts", f"{pos} · £{p['price']:.1f}m · next: {p['fixture']}"))
+        numbers += [_r1(p["xp6"]), _r1(p["price"])]
+        names += [p["name"], p["club"], *_clubs_in(p["fixture"])]
+    return PostSpec("targets", gw, f"Transfer Targets For FPL GW{gw}🚨",
+                    f"The model's top buy at every position", rows, numbers + [gw, HORIZON], names,
+                    extra={"basis": f"predicted points over GW{gw}-{gw + HORIZON - 1}"})
+
+
+def best_captain(tbl: pd.DataFrame, n: int = 3) -> PostSpec:
+    """The n highest predicted points for the next gameweek alone."""
+    gw = tbl.attrs["gw"]
+    top = tbl.sort_values("xp_gw", ascending=False).head(n)
+    rows = [Row(p["name"], p["club"], f"{p['xp_gw']:.1f} pts", f"vs {p['fixture']} · {p['owned']:.0f}% own him")
+            for _, p in top.iterrows()]
+    numbers = [_r1(x) for x in top["xp_gw"]] + [float(round(x)) for x in top["owned"]]
+    names = list(top["name"]) + list(top["club"]) + [c for f in top["fixture"] for c in _clubs_in(f)]
+    return PostSpec("captain", gw, f"The Best Captain For FPL GW{gw}🚨",
+                    f"Who gets the armband in GW{gw}?", rows, numbers + [gw, n], names)
+
+
+def ai_team(decision: dict, tbl: pd.DataFrame) -> PostSpec:
+    """The model team's moves this week (from data/model_team/gwNN.json): each
+    transfer with its predicted gain over the planning horizon, then the captain."""
+    gw = int(decision["gw"])
+    xp = {int(k): v for k, v in decision["xp"].items()}
+    horizon = {int(k): v for k, v in decision.get("xp_horizon", {}).items()}
+    expected = sum(xp[s] for s in decision["starters"]) + xp[decision["captain"]]
+    name = lambda c: tbl.loc[c, "name"] if c in tbl.index else str(c)   # noqa: E731
+    club = lambda c: tbl.loc[c, "club"] if c in tbl.index else ""       # noqa: E731
+    fix = lambda c: tbl.loc[c, "fixture"] if c in tbl.index else ""     # noqa: E731
+    rows, numbers, names = [], [_r1(expected)], []
+    if decision.get("wildcard"):
+        best = sorted((s for s in decision["starters"] if s != decision["captain"]), key=lambda s: -xp[s])[:3]
+        for s in best:
+            rows.append(Row(name(s), club(s), f"{xp[s]:.1f} pts", f"vs {fix(s)}", tag="IN THE XI"))
+            numbers.append(_r1(xp[s]))
+            names += [name(s), club(s), *_clubs_in(fix(s))]
+    else:
+        for out, inn in zip(decision["sells"], decision["buys"]):
+            gain = horizon.get(inn, 0) - horizon.get(out, 0)
+            rows.append(Row(name(inn), club(inn), f"{gain:+.1f} pts", f"In for {name(out)}", tag="TRANSFER IN"))
+            numbers.append(_r1(gain))
+            names += [name(out), name(inn), club(out), club(inn)]
+    c = decision["captain"]
+    fixture = fix(c)
+    rows.append(Row(name(c), club(c), f"{xp[c]:.1f} pts", f"vs {fixture}" if fixture else "", tag="CAPTAIN"))
+    numbers.append(_r1(xp[c]))
+    names += [name(c), club(c), *_clubs_in(fixture)]
+    hook = (f"An AI picked its FPL team for GW{gw}" if decision.get("wildcard")
+            else f"The AI made {len(decision['sells'])} transfer{'s' if len(decision['sells']) != 1 else ''} for GW{gw}")
+    hits = int(decision.get("hits", 0))
+    return PostSpec("ai_team", gw, f"The AI's Team For FPL GW{gw}🚨", hook, rows,
+                    numbers + [gw, HORIZON, len(decision["sells"]), hits, 4 * hits], names,
+                    extra={"expected": round(expected, 1), "hits": hits,
+                           "wildcard": bool(decision.get("wildcard"))})
+
+
+def results(gw_row: dict, track: pd.DataFrame, creators: list[dict]) -> PostSpec | None:
+    """Last gameweek's receipts: the model team's points against FPL's average and
+    any creators' real teams, plus the running record of v1 vs FPL's own prediction.
+    None until the gameweek is finished (the slot waits)."""
+    if not gw_row.get("finished"):
+        return None
+    gw, pts, avg = int(gw_row["gw"]), int(gw_row["points"]), int(gw_row["fpl_average"])
+    rows = [Row("The AI", "FPL Engine", f"{pts} pts", f"GW{gw}"),
+            Row("FPL average", "", f"{avg} pts", f"{pts - avg:+d} for the AI")]
+    numbers, names = [pts, avg, pts - avg, gw], ["The AI", "FPL Engine", "FPL"]
+    for c in creators:
+        rows.append(Row(c["name"], "", f"{int(c['points'])} pts", f"{pts - int(c['points']):+d} for the AI"))
+        numbers += [int(c["points"]), pts - int(c["points"])]
+        names.append(c["name"])
+    if len(track):
+        wide = track[track["gw"] <= gw].pivot(index="gw", columns="predictor", values="spearman").dropna(subset=["v1", "ep_next"])
+        wins, n = int((wide["v1"] > wide["ep_next"]).sum()), len(wide)
+        rows.append(Row("Model vs FPL's own prediction", "", f"{wins}/{n} weeks", "ranked players better"))
+        numbers += [wins, n]
+    return PostSpec("results", gw, f"The AI Scored {pts} In FPL GW{gw}🚨",
+                    f"GW{gw}: the AI scored {pts}", rows, numbers, names, names_creator=bool(creators))
+
+
+def _clubs_in(fixture: str) -> list[str]:
+    """'BBB (H) + CCC (A)' -> ['BBB', 'CCC']."""
+    return [part.split(" (")[0] for part in fixture.split(" + ") if "(" in part]

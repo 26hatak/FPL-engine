@@ -232,3 +232,6 @@ publish/
 # Personal notes, kept on this laptop only
 CLAUDE.md
 INTERVIEW.md
+
+# Slides made by src/content_run.py (posted copies live in the content-media release)
+content_out/
