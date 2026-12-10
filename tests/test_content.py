@@ -1,8 +1,8 @@
 """The content agent: posts built from the tables, the writer's guardrail,
-voice timing, rendering, and the posting calendar.
+rendering (slides and the video edit), and the posting calendar.
 
 Synthetic tables small enough to check by hand. No network: the Claude,
-ElevenLabs, Instagram and Telegram calls are faked."""
+Instagram, Telegram and player-photo calls are faked."""
 import json
 from datetime import datetime, timezone
 
@@ -104,6 +104,16 @@ def test_ai_team_lists_transfers_and_captain(tbl):
     assert spec.rows[-1].name == "Striker" and spec.rows[-1].tag == "CAPTAIN"
     assert spec.extra["expected"] == pytest.approx(24.0)        # 5 + 8 + 3, captain 8 again
     assert 24.0 in spec.numbers
+    assert (spec.rows[0].photo, spec.rows[0].vs_photo) == (2, 1)  # bought, with who was sold beside him
+    assert spec.rows[-1].photo == 3
+
+
+def test_rows_carry_photo_codes_and_the_alternative(tbl):
+    row = cp.avoid_popular(tbl).rows[0]
+    assert (row.photo, row.vs_photo) == (1, 2)
+    assert row.vs_label == "Bargain · £8.4m" and row.vs_value == "30.0 pts"
+    assert [r.photo for r in cp.best_captain(tbl, n=2).rows] == [3, 2]
+    assert all(r.photo for r in cp.transfer_targets(tbl).rows)
 
 
 def test_results_against_fpl_average_and_track_record():
@@ -190,6 +200,109 @@ def test_slides_are_jpegs_one_per_row_plus_cover_and_end(tmp_path, spec, platfor
     for path in paths:
         with Image.open(path) as im:
             assert im.format == "JPEG" and im.size == size
+
+
+def fake_photo(code):
+    """A stand-in player cut-out: an opaque block on a transparent square."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (500, 500), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rectangle((100, 40, 400, 500), fill=(200, 60 + 40 * (code % 4), 90, 255))
+    return im
+
+
+@pytest.mark.parametrize("platform,size", [("instagram", (1080, 1350)), ("tiktok", (1080, 1920))])
+def test_slides_with_player_photos(tmp_path, tbl, platform, size):
+    from PIL import Image
+    spec = cp.avoid_popular(tbl)
+    paths = cr.render_slides(spec, cs.template_text(spec), tmp_path, platform, photos=fake_photo)
+    assert len(paths) == 3
+    for path in paths:
+        with Image.open(path) as im:
+            assert im.size == size
+
+
+def test_a_missing_photo_falls_back_to_no_photo(tmp_path, tbl):
+    spec = cp.best_captain(tbl, n=2)
+    paths = cr.render_slides(spec, cs.template_text(spec), tmp_path, "tiktok",
+                             photos=lambda code: None if code == 3 else fake_photo(code))
+    assert len(paths) == 4
+
+
+def test_count_up_keeps_the_number_format():
+    assert cr.count_value("15.0", 0.5) == "7.5"
+    assert cr.count_value("+3.2", 1.0) == "+3.2"
+    assert cr.count_value("+3.2", 0.0) == "+0.0"
+    assert cr.count_value("62", 0.5) == "31"
+    assert cr.count_value("9/9", 0.5) == "4/9"
+    assert cr.split_value("15.0 pts") == ("15.0", "PTS")
+    assert cr.split_value("9/9 weeks") == ("9/9", "WEEKS")
+
+
+def test_the_last_frame_of_each_slide_is_the_still(tbl):
+    """The video and the carousel are one drawing: at the end, every sprite has landed."""
+    spec = cp.best_captain(tbl, n=1)
+    slide = cr.build(spec, cs.template_text(spec), "tiktok", fake_photo)[1]
+    start, end = cr.draw(slide, 0.0), cr.draw(slide, slide.seconds - 0.01)
+    still = cr.draw(slide, slide.seconds, still=True)
+    assert start.size == end.size == still.size == (1080, 1920)
+    assert start.tobytes() != end.tobytes()                       # things move in
+
+
+@pytest.mark.skipif(cr.ffmpeg_exe() is None, reason="no ffmpeg")
+def test_video_is_an_mp4_as_long_as_its_slides(tmp_path, tbl):
+    import imageio_ffmpeg
+    spec = cp.best_captain(tbl, n=1)
+    path = cr.render_video(spec, cs.template_text(spec), tmp_path, fake_photo, fps=5)
+    assert path.suffix == ".mp4" and path.stat().st_size > 0
+    frames, seconds = imageio_ffmpeg.count_frames_and_secs(str(path))
+    expected = sum(round(s.seconds * 5) for s in cr.build(spec, cs.template_text(spec), "tiktok", None, video=True))
+    assert frames == expected
+
+
+def test_web_photos_cache_and_none_when_offline(tmp_path, monkeypatch):
+    import io
+    import requests
+    from PIL import Image
+    buf = io.BytesIO()
+    fake_photo(1).save(buf, "PNG")
+    calls = []
+
+    class Ok:
+        content = buf.getvalue()
+
+        def raise_for_status(self):
+            pass
+
+    def get(url, timeout):
+        calls.append(url)
+        if "/99.png" in url:
+            raise requests.ConnectionError("offline")
+        return Ok()
+    monkeypatch.setattr(cr.requests, "get", get)
+    load = cr.web_photos(tmp_path)
+    assert isinstance(load(1), Image.Image) and isinstance(load(1), Image.Image)
+    assert len([c for c in calls if "/1.png" in c]) == 1          # second time from the cache
+    assert load(99) is None
+
+
+def test_telegram_sends_a_video_as_a_file(tmp_path, monkeypatch):
+    import content_publish as pub
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    video = tmp_path / "gw15-avoid-tiktok.mp4"
+    video.write_bytes(b"x")
+    sent = []
+
+    class Ok:
+        def raise_for_status(self):
+            pass
+
+    def post(url, data=None, files=None, timeout=None):
+        sent.append(url.rsplit("/", 1)[1])
+        return Ok()
+    monkeypatch.setattr(pub.requests, "post", post)
+    assert pub.send_telegram([video], "caption", "note")
+    assert sent == ["sendDocument", "sendMessage", "sendMessage"]
 
 
 def test_long_names_shrink_to_fit(tmp_path, tbl):

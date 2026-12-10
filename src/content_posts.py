@@ -31,6 +31,10 @@ class Row:
     value: str
     detail: str = ""
     tag: str = ""                # the small label above the name ("CAPTAIN"); "#1", "#2"... when empty
+    photo: int | None = None     # player_code of the player shown (his photo on the slide)
+    vs_photo: int | None = None  # a second player in a small circle: the better pick, or who was sold
+    vs_label: str = ""           # under that circle ("HILL · £5.8m")
+    vs_value: str = ""           # and his number ("27.5 pts")
 
 
 @dataclass
@@ -151,7 +155,9 @@ def avoid_popular(tbl: pd.DataFrame, min_owned: float = 15.0, n: int = 3,
     for _, p, b in picks:
         news = f"{p['news']} · " if p["status"] == "d" and p["news"] else ""
         rows.append(Row(p["name"], p["club"], f"{p['xp6']:.1f} pts",
-                        f"{news}{p['owned']:.0f}% own him · {b['name']} (£{b['price']:.1f}m): {b['xp6']:.1f}"))
+                        f"{news}{p['owned']:.0f}% own him · {b['name']} (£{b['price']:.1f}m): {b['xp6']:.1f}",
+                        photo=int(p.name), vs_photo=int(b.name), vs_label=f"{b['name']} · £{b['price']:.1f}m",
+                        vs_value=f"{b['xp6']:.1f} pts"))
         numbers += [_r1(p["xp6"]), float(round(p["owned"])), _r1(b["price"]), _r1(b["xp6"])]
         names += [p["name"], p["club"], b["name"], b["club"]]
     return PostSpec("avoid", gw, f"Avoid These Popular Players For FPL GW{gw}🚨",
@@ -168,7 +174,8 @@ def transfer_targets(tbl: pd.DataFrame) -> PostSpec:
         if group.empty:
             continue
         p = group.loc[group["xp6"].idxmax()]
-        rows.append(Row(p["name"], p["club"], f"{p['xp6']:.1f} pts", f"{pos} · £{p['price']:.1f}m · next: {p['fixture']}"))
+        rows.append(Row(p["name"], p["club"], f"{p['xp6']:.1f} pts", f"{pos} · £{p['price']:.1f}m · next: {p['fixture']}",
+                        photo=int(p.name)))
         numbers += [_r1(p["xp6"]), _r1(p["price"])]
         names += [p["name"], p["club"], *_clubs_in(p["fixture"])]
     return PostSpec("targets", gw, f"Transfer Targets For FPL GW{gw}🚨",
@@ -180,8 +187,8 @@ def best_captain(tbl: pd.DataFrame, n: int = 3) -> PostSpec:
     """The n highest predicted points for the next gameweek alone."""
     gw = tbl.attrs["gw"]
     top = tbl.sort_values("xp_gw", ascending=False).head(n)
-    rows = [Row(p["name"], p["club"], f"{p['xp_gw']:.1f} pts", f"vs {p['fixture']} · {p['owned']:.0f}% own him")
-            for _, p in top.iterrows()]
+    rows = [Row(p["name"], p["club"], f"{p['xp_gw']:.1f} pts", f"vs {p['fixture']} · {p['owned']:.0f}% own him",
+                photo=int(code)) for code, p in top.iterrows()]
     numbers = [_r1(x) for x in top["xp_gw"]] + [float(round(x)) for x in top["owned"]]
     names = list(top["name"]) + list(top["club"]) + [c for f in top["fixture"] for c in _clubs_in(f)]
     return PostSpec("captain", gw, f"The Best Captain For FPL GW{gw}🚨",
@@ -202,18 +209,20 @@ def ai_team(decision: dict, tbl: pd.DataFrame) -> PostSpec:
     if decision.get("wildcard"):
         best = sorted((s for s in decision["starters"] if s != decision["captain"]), key=lambda s: -xp[s])[:3]
         for s in best:
-            rows.append(Row(name(s), club(s), f"{xp[s]:.1f} pts", f"vs {fix(s)}", tag="IN THE XI"))
+            rows.append(Row(name(s), club(s), f"{xp[s]:.1f} pts", f"vs {fix(s)}", tag="IN THE XI", photo=int(s)))
             numbers.append(_r1(xp[s]))
             names += [name(s), club(s), *_clubs_in(fix(s))]
     else:
         for out, inn in zip(decision["sells"], decision["buys"]):
             gain = horizon.get(inn, 0) - horizon.get(out, 0)
-            rows.append(Row(name(inn), club(inn), f"{gain:+.1f} pts", f"In for {name(out)}", tag="TRANSFER IN"))
+            rows.append(Row(name(inn), club(inn), f"{gain:+.1f} pts", f"In for {name(out)}", tag="TRANSFER IN",
+                            photo=int(inn), vs_photo=int(out), vs_label=f"OUT: {name(out)}"))
             numbers.append(_r1(gain))
             names += [name(out), name(inn), club(out), club(inn)]
     c = decision["captain"]
     fixture = fix(c)
-    rows.append(Row(name(c), club(c), f"{xp[c]:.1f} pts", f"vs {fixture}" if fixture else "", tag="CAPTAIN"))
+    rows.append(Row(name(c), club(c), f"{xp[c]:.1f} pts", f"vs {fixture}" if fixture else "", tag="CAPTAIN",
+                    photo=int(c)))
     numbers.append(_r1(xp[c]))
     names += [name(c), club(c), *_clubs_in(fixture)]
     hook = (f"An AI picked its FPL team for GW{gw}" if decision.get("wildcard")

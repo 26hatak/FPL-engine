@@ -2,6 +2,23 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-10 (slide style): football-edit slides with player photos
+
+**Why:** the owner's verdict on the first slides: "so AI-coded". It was the same flat navy card every time, with a pill label and a grey box: nothing on the screen said football.
+
+**What changed (`src/content_render.py`):**
+- Every player slide has his photo cut-out (the Premier League's own 500×500 transparent PNG, the same source the website hotlinks), over his club's shirt colour fading to near-black, with film grain, speed streaks and his surname huge and outlined behind him.
+- The name is slanted like a kit font. The number sits on a tilted sticker with a hard shadow.
+- Avoid slides put the cheaper, better pick in a circle with "GET INSTEAD", and transfer slides do the same with who was sold (`Row.photo`, `vs_photo`, `vs_label`, `vs_value`).
+- The cover fans out the post's players under the headline. The page count moved to the top right, so nothing important sits under TikTok's caption.
+- Slides are built as a background plus sprites, each with an entrance. A still is the last frame, so the same code can play the entrances as a video (`render_video`: photo rises, name slams in with a shake, number counts up, flash on each cut; checked frame by frame).
+
+**Video, then not:** the video edit works (11 s, 9 MB for a 3-player post, 27 s to render), but the owner said slides on TikTok are fine. Photo-mode slideshows are also what the big FPL accounts post. So the weekly run sends slides only, and `render_video` stays (tested) for a post that needs motion. Its ffmpeg binary (`imageio-ffmpeg`) isn't in `requirements.txt`, so the daily job doesn't download it.
+
+**Risk accepted:** the photos belong to the Premier League. FPL fan accounts use them all the time, and the realistic downside is a takedown of one post. If that happens, `make()` can pass `photos=None` and every slide still renders without them (tested).
+
+**Tests:** `tests/test_content.py` 26 → 35: photo codes on rows, slides with fake photos at both sizes, a missing photo falls back, the count-up keeps the number format, frames move in and the last frame is the still, the video's frame count matches its slides, the photo cache and an offline photo, and an .mp4 going to Telegram as a file.
+
 ## 2026-12-10 (picks page): popular, underrated, overrated, take the risk
 
 **Why:** visitors asked for a dashboard of who to look at, in the groups FPL managers already talk in. Each group is a rule on numbers the site already has (xP, price, ownership, FPL news, fixtures), so it can be tested and stated in words.
