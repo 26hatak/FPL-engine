@@ -12,8 +12,8 @@ ORDER = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
 st.title("Watch it play")
 st.markdown(
     "Every week the model runs its own FPL team with no human in the loop. Before each deadline it "
-    "picks its transfers, lineup and captain, and the picks are saved to GitHub where they can't be "
-    "changed. Pick a gameweek to see what it knew, what it did and why, and how it turned out.")
+    "picks its transfers, lineup and captain, and the picks are locked in publicly, with a timestamp, "
+    "before the matches. Pick a gameweek to see what it knew, what it did and why, and how it turned out.")
 
 try:
     weeks, picks = table("model_team_gw"), table("model_team_picks")
@@ -104,6 +104,7 @@ with left:
 
 with right:
     st.markdown("### How it decided")
+    ahead = json.loads(row.get("plan_ahead") or "[]")
     # 1. What it knew
     bank_before = 100.0 if row["wildcard"] else float(weeks.loc[idx - 1, "bank"]) if idx else None
     hours = (pd.Timestamp(row["deadline"]) - pd.Timestamp(row["decided_at"])).total_seconds() / 3600
@@ -118,8 +119,9 @@ with right:
     # 2. Transfers, each out paired with the in of the same position (the squad shape is fixed)
     n_gws = int(row.get("horizon_gws") or 6)
     if row["wildcard"]:
-        st.markdown(f"**2. Transfers.** A wildcard: it picked the best 15 players it could afford, "
-                    f"looking {n_gws} gameweeks ahead, and kept £{row['bank']:.1f}m.")
+        st.markdown(f"**2. Transfers.** A wildcard: it picked 15 players from £100m, looking {n_gws} "
+                    "gameweeks ahead" + (" and planning the transfers it will make after this week"
+                                         if ahead else "") + f", and kept £{row['bank']:.1f}m.")
     elif not len(bought):
         st.markdown(f"**2. Transfers.** None. No move added enough over the next {n_gws} gameweeks, so it "
                     f"saved the free transfer for later (up to five can be banked).")
@@ -149,11 +151,26 @@ with right:
     else:
         st.markdown(f"**3. Captain.** {name(captain)}, vice-captain {name(vice)}.")
 
-    # 4. What happened
+    # 4. The plan ahead: the transfers it plans for later weeks, timed to each week's fixtures
+    if ahead:
+        steps = []
+        for wk in ahead:
+            if wk["buys"]:
+                moves = ", ".join(f"{name(o)} → {name(i)}" for o, i in zip(wk["sells"], wk["buys"]))
+                steps.append(f"- GW{wk['gw']}: {moves}" + (f" (−{4 * wk['hits']} hit)" if wk["hits"] else "")
+                             + f", {wk['gain']:+.1f} xP from then on")
+            else:
+                steps.append(f"- GW{wk['gw']}: save the free transfer")
+        st.markdown("**4. The plan ahead.** It plans the next weeks' transfers too, using each week's own "
+                    "fixtures, so it can wait to buy a player until his good run starts. Only this week's "
+                    "moves are made; next week it plans again with new predictions.\n" + "\n".join(steps))
+    step = 5 if ahead else 4
+
+    # 5. What happened
     if row["finished"]:
         cap = int(row["captain_played"])
         cap_pts = int(squad.set_index("player_code").at[cap, "points"]) * 2 if cap in set(squad["player_code"]) else 0
-        result = (f"**4. What happened.** {int(row['points'])} points against {row['expected']:.1f} expected "
+        result = (f"**{step}. What happened.** {int(row['points'])} points against {row['expected']:.1f} expected "
                   f"and an average of {int(row['fpl_average'])}. ")
         result += (f"{name(cap)} scored {cap_pts} as captain"
                    + (" (standing in for the captain, who didn't play)." if cap != captain else "."))
@@ -162,8 +179,13 @@ with right:
                                                  for o, i in zip(sorted(went_off), sorted(came_on))) + "."
         st.markdown(result)
     else:
-        st.markdown(f"**4. What happened.** Not yet: points come in after the last match of GW{gw}.")
-    st.caption(f"Decided {when(row['decided_at'])}. [Proof: this decision's history on GitHub]"
+        st.markdown(f"**{step}. What happened.** Not yet: points come in after the last match of GW{gw}.")
+    revised = json.loads(row.get("revised") or "{}")
+    if revised:
+        st.caption(f"Re-made before the deadline (first version {when(revised['first_decided_at'])}): "
+                   f"{revised['reason']} The same algorithm was re-run, nothing was picked by hand, and "
+                   "both versions are in the timestamped record.")
+    st.caption(f"Decided {when(row['decided_at'])}. [Timestamped record]"
                f"({REPO}/commits/main/data/model_team/gw{gw:02d}.json)")
 
 # ---------------------------------------------------------------- every week
@@ -193,6 +215,7 @@ with st.expander("The rules it plays by"):
         "- **Scored like FPL:** a starter who doesn't play is replaced by the first bench player who did, "
         "if the formation stays legal; the captain doubles, or the vice-captain if the captain doesn't play.\n"
         "- **No chips yet.** Wildcards, free hits and bench boosts are a later addition.\n"
-        "- **Decisions are never edited.** Each is a file in `data/model_team/`, and its commit time is the "
-        "proof it came first.")
+        "- **Locked at the deadline.** Each decision is saved publicly with a timestamp, so anyone can check "
+        "it came before the matches. Before a deadline a decision can be re-made only by re-running the "
+        "algorithm (never by hand); the page then says so and why, and both versions stay in the record.")
 footer()

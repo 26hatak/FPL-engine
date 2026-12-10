@@ -109,4 +109,4 @@ def footer() -> None:
     st.caption(f"Data as of {as_of()}. Unofficial: not affiliated with the Premier League or FPL. "
                "Team import is read-only and never asks for a password. Player photos, shirts and badges "
                "© the Premier League, loaded from its own servers. "
-               "[Source on GitHub](https://github.com/26hatak/FPL-engine)")
+               "[Source code](https://github.com/26hatak/FPL-engine)")

@@ -6,12 +6,20 @@
 Why: a walk-forward Spearman is a statistic; a team with a score is a result
 anyone can check. Every decision is written to data/model_team/gwNN.json and
 committed by the daily job, so git's timestamps prove the picks came BEFORE
-the matches. Once written, a decision is never changed (like data/raw).
+the matches. A decision is never changed after its deadline. Before the
+deadline it can only be re-made by re-running the same algorithm
+(`--redecide "reason"`, never a hand edit); the file then records when the
+first version was made and why it was re-made, and git keeps both versions.
 
 The rules it plays by:
-- GW15 (its first week) is a wildcard: the best 15 from £100m (src/wildcard.py).
-- After that, src/planner.py plans 6 weeks from its real state (selling
-  prices, bank, banked free transfers) and only this week's moves are made.
+- Every week, src/planner.py plans 6 weeks of transfers using each week's own
+  xP (so fixture swings are timed, not averaged away) and only this week's
+  moves are made; next week it plans again with new predictions.
+- GW15 (its first week) is a wildcard from £100m, planned together with the
+  transfers after it (planner.plan_transfers(wildcard_first=True)), not one
+  squad held for six weeks.
+- After that it plans from its real state (selling prices, bank, banked free
+  transfers).
   Hits are allowed when the planner thinks they pay.
 - A decision is made in the first daily run within DECIDE_WITHIN_H hours of
   the deadline: late enough for most team news, early enough for a person to
@@ -35,7 +43,7 @@ import pandas as pd
 
 from fpl_sync import selling_price
 from planner import HIT_COST, MAX_FREE_TRANSFERS, candidate_pool, check_transfer_plan, plan_transfers
-from wildcard import check_plan, load_inputs, solve_wildcard
+from wildcard import load_inputs
 
 PROCESSED = Path("data/processed")
 MODEL_DIR = Path("data/model_team")
@@ -93,12 +101,17 @@ def decide_gw(gw: int, decisions: dict[int, dict], players: pd.DataFrame, xp_wid
     if xp_wide.columns[0] != gw:
         raise ValueError(f"xp starts at GW{xp_wide.columns[0]}, not GW{gw}: rebuild the data first")
     price = players["price"]
-    if not decisions:                                   # the first week: a wildcard from £100m
-        plan = solve_wildcard(players, xp_wide, budget=BUDGET)
-        problems = check_plan(plan, players, list(xp_wide.columns), budget=BUDGET)
-        squad, starters, captain = plan.squad, plan.starters[gw], plan.captain[gw]
+    gws = list(xp_wide.columns)
+    if not decisions:
+        # The first week: a wildcard from £100m, planned together with the transfers
+        # after it (1 free a week from GW+1). So a player whose good fixtures start
+        # next week can be planned in for next week instead of bought now.
+        pool = candidate_pool(players, xp_wide, {})
+        plan = plan_transfers({}, BUDGET, 0, pool, xp_wide.loc[pool.index], wildcard_first=True)[0]
+        problems = check_transfer_plan(plan, {}, BUDGET, 0, pool, gws, wildcard_first=True)
+        squad, starters, captain = plan.squads[gw], plan.starters[gw], plan.captain[gw]
         buys, sells, hits, ft = list(squad), [], 0, 0
-        bank = BUDGET - int(price[squad].sum())
+        bank = plan.bank[gw]
         paid = {p: int(price[p]) for p in squad}
         wildcard = True
     else:
@@ -106,8 +119,7 @@ def decide_gw(gw: int, decisions: dict[int, dict], players: pd.DataFrame, xp_wid
         owned = {p: selling_price(paid, int(price[p])) for p, paid in state["squad"].items()}
         pool = candidate_pool(players, xp_wide, owned)
         plan = plan_transfers(owned, state["bank"], state["free_transfers"], pool, xp_wide.loc[pool.index])[0]
-        problems = check_transfer_plan(plan, owned, state["bank"], state["free_transfers"], pool,
-                                       list(xp_wide.columns))
+        problems = check_transfer_plan(plan, owned, state["bank"], state["free_transfers"], pool, gws)
         squad, starters, captain = plan.squads[gw], plan.starters[gw], plan.captain[gw]
         buys, sells, hits, ft = plan.buys[gw], plan.sells[gw], plan.hits[gw], state["free_transfers"]
         bank = plan.bank[gw]
@@ -131,12 +143,21 @@ def decide_gw(gw: int, decisions: dict[int, dict], players: pd.DataFrame, xp_wid
             "horizon_gws": [int(g) for g in xp_wide.columns],
             "captain_options": [[int(p), round(float(xp_now.get(p, 0.0)), 2)]
                                 for p in sorted(starters, key=lambda p: -xp_now.get(p, 0.0))[:3]],
+            # The moves it plans for the weeks after this one. Only this week's are made:
+            # next week it plans again with new predictions, so these can change.
+            "plan_ahead": [{"gw": int(g), "buys": sorted(int(p) for p in plan.buys[g]),
+                            "sells": sorted(int(p) for p in plan.sells[g]), "hits": int(plan.hits[g]),
+                            "gain": round(float(sum(xp_wide.loc[plan.buys[g]].sum(axis=0).loc[g:])
+                                                - sum(xp_wide.loc[plan.sells[g]].sum(axis=0).loc[g:])), 2)}
+                           for g in gws[1:]],
             "xp_as_of": as_of}
 
 
 def decide(now: datetime | None = None, force: bool = False, processed: Path = PROCESSED,
-           model_dir: Path = MODEL_DIR, raw_daily: Path = RAW_DAILY) -> Path | None:
-    """Write the next gameweek's decision if its deadline is due (or force). Never overwrites."""
+           model_dir: Path = MODEL_DIR, raw_daily: Path = RAW_DAILY, redecide: str = "") -> Path | None:
+    """Write the next gameweek's decision if its deadline is due (or force).
+    Never overwrites, except with redecide="<reason>": that re-runs the algorithm
+    for the next gameweek only (whose deadline hasn't passed), never a past one."""
     now = now or datetime.now(timezone.utc)
     events = latest_events(raw_daily)
     upcoming = events[events["deadline_time"] > now].sort_values("gw")
@@ -146,12 +167,17 @@ def decide(now: datetime | None = None, force: bool = False, processed: Path = P
     gw, deadline = int(nxt["gw"]), nxt["deadline_time"].to_pydatetime()
     path = model_dir / f"gw{gw:02d}.json"
     decisions = load_decisions(model_dir)
-    if path.exists() or gw < FIRST_GW or not (force or due(now, deadline)):
+    previous = json.loads(path.read_text()) if path.exists() else None
+    if gw < FIRST_GW or (previous and not redecide) or not (force or redecide or due(now, deadline)):
         return None
     players, xp_wide = load_inputs(processed)
     as_of = str(pd.read_parquet(processed / "xp_components.parquet", columns=["as_of"])["as_of"].iloc[0])
     decision = decide_gw(gw, {g: d for g, d in decisions.items() if g < gw}, players, xp_wide, now, deadline,
                          as_of=as_of)
+    if previous:
+        decision["revised"] = {"first_decided_at": previous.get("revised", {}).get("first_decided_at",
+                                                                               previous["decided_at"]),
+                               "reason": redecide}
     model_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(decision, indent=1) + "\n")
     return path
@@ -230,7 +256,9 @@ def build_tables(processed: Path = PROCESSED, model_dir: Path = MODEL_DIR,
                       "captain": d["captain"], "vice_captain": d["vice_captain"],
                       "captain_played": result["captain_played"] if result else None,
                       "xp_as_of": d.get("xp_as_of", ""), "horizon_gws": len(d.get("horizon_gws", [])),
-                      "captain_options": json.dumps(d.get("captain_options", []))})
+                      "captain_options": json.dumps(d.get("captain_options", [])),
+                      "plan_ahead": json.dumps(d.get("plan_ahead", [])),
+                      "revised": json.dumps(d.get("revised", {}))})
         order = {p: k for k, p in enumerate(d["starters"] + d["bench"])}
         for p in d["squad"]:
             role = "XI" if p in d["starters"] else "bench"
@@ -256,8 +284,10 @@ def build_tables(processed: Path = PROCESSED, model_dir: Path = MODEL_DIR,
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--force", action="store_true", help="decide the next gameweek now, even if not due")
+    ap.add_argument("--redecide", metavar="REASON", default="",
+                    help="re-run the decision for the next gameweek (before its deadline only), saying why")
     args = ap.parse_args()
-    path = decide(force=args.force)
+    path = decide(force=args.force, redecide=args.redecide)
     print(f"decided: {path}" if path else "no decision due")
     picks, weeks = build_tables()
     if len(weeks):
