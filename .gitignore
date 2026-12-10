@@ -225,3 +225,10 @@ data/processed/
 
 # Tables staged for the data-latest release by src/publish.py
 publish/
+
+# Claude Code local state (worktrees, launch config, settings)
+.claude/
+
+# Personal notes, kept on this laptop only
+CLAUDE.md
+INTERVIEW.md
