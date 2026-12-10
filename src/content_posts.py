@@ -106,28 +106,47 @@ def _r1(x: float) -> float:
     return round(float(x), 1)
 
 
-def avoid_popular(tbl: pd.DataFrame, min_owned: float = 15.0, n: int = 3,
-                  min_gap: float = 2.0, price_slack: float = 0.5) -> PostSpec | None:
-    """Popular players (owned by >= min_owned %) that the model rates well below
-    someone at the same position who costs no more than £0.5m extra.
+def better_alternatives(tbl: pd.DataFrame, min_owned: float = 15.0, min_gap: float = 2.0,
+                        price_slack: float = 0.5) -> pd.DataFrame:
+    """Popular players the model rates well below a similar-priced alternative.
 
-    The gap is over the next 6 gameweeks, so one bad fixture doesn't make a
-    player "avoid". Injured, suspended and unavailable players are left out:
-    everyone already knows to avoid them, so they'd waste a slide. Doubtful
-    ones stay, with FPL's news. None when nobody qualifies (the slot is skipped)."""
-    gw = tbl.attrs["gw"]
-    picks = []
+    For each player owned by >= min_owned % (available or doubtful), find the
+    best-predicted *available* player at the same position who costs at most
+    price_slack (£m) more. Keep the pair when that alternative is predicted
+    >= min_gap more over the next 6 gameweeks. One row per popular player,
+    indexed by his player_code: alt_code (the alternative) and gap, biggest
+    gap first. Shared by the "avoid" post and the website's Picks page.
+
+    The gap is over 6 gameweeks, so one bad fixture doesn't make a player
+    "avoid". Injured, suspended and unavailable players are left out on both
+    sides: everyone already knows to avoid them, and nobody should buy one."""
+    rows = []
     fit = tbl[(tbl["owned"] >= min_owned) & tbl["status"].isin(["a", "d"])]
+    available = tbl[tbl["status"] == "a"]
     for code, p in fit.iterrows():
-        alts = tbl[(tbl["position"] == p["position"]) & (tbl.index != code) & (tbl["price"] <= p["price"] + price_slack)]
+        alts = available[(available["position"] == p["position"]) & (available.index != code)
+                         & (available["price"] <= p["price"] + price_slack)]
         if alts.empty:
             continue
-        best = alts.loc[alts["xp6"].idxmax()]
-        if best["xp6"] - p["xp6"] >= min_gap:
-            picks.append((best["xp6"] - p["xp6"], p, best))
-    if not picks:
+        best = alts["xp6"].idxmax()
+        gap = alts.at[best, "xp6"] - p["xp6"]
+        if gap >= min_gap:
+            rows.append({"player_code": code, "alt_code": best, "gap": gap})
+    out = pd.DataFrame(rows, columns=["player_code", "alt_code", "gap"]).set_index("player_code")
+    return out.sort_values("gap", ascending=False, kind="stable")
+
+
+def avoid_popular(tbl: pd.DataFrame, min_owned: float = 15.0, n: int = 3,
+                  min_gap: float = 2.0, price_slack: float = 0.5) -> PostSpec | None:
+    """The n biggest better_alternatives gaps, as a post: popular players the
+    model rates well below someone at the same position who costs no more than
+    £0.5m extra. Doubtful ones show FPL's news. None when nobody qualifies (the
+    slot is skipped)."""
+    gw = tbl.attrs["gw"]
+    better = better_alternatives(tbl, min_owned, min_gap, price_slack).head(n)
+    if better.empty:
         return None
-    picks = sorted(picks, key=lambda t: -t[0])[:n]
+    picks = [(r.gap, tbl.loc[r.Index], tbl.loc[r.alt_code]) for r in better.itertuples()]
     rows, numbers, names = [], [], []
     for _, p, b in picks:
         news = f"{p['news']} · " if p["status"] == "d" and p["news"] else ""

@@ -2,6 +2,26 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-10 (picks page): popular, underrated, overrated, take the risk
+
+**Why:** visitors asked for a dashboard of who to look at, in the groups FPL managers already talk in. Each group is a rule on numbers the site already has (xP, price, ownership, FPL news, fixtures), so it can be tested and stated in words.
+
+**What:** `src/picks.py` (`picks_table` → `popular`, `underrated`, `overrated`, `take_the_risk`, `all_groups`); page `app/views/picks.py` (`/picks`): the top player of each group as cards, then one table per group, a position filter, click a row for the player's breakdown. Every cut-off is a named constant the page prints in words.
+
+**Rules (GW15–20):**
+- **Popular:** the 10 most-owned, whatever their status (an injured popular player is news). Flagged when also overrated.
+- **Underrated:** owned < 5%, available, xP over 6 GWs in the top 25% of his position; most xP per £m first. The top-quarter bar is there because xP per £m alone is topped by £4m benchwarmers.
+- **Overrated:** the "avoid" post's rule, shared code (`content_posts.better_alternatives`): owned ≥ 15%, a/d, and a same-position player costing at most £0.5m more predicted ≥ 2 points more over 6 GWs. **Changed for both:** the alternative must now be available (status a); before, an injured player with a good 6-week xP could be suggested (xP only discounts the next GW for an injury flag). GW15's avoid post is unchanged (Cherki→Barnes, Gvardiol→Hill, Calafiori→Hill).
+- **Take the risk:** owned < 10%, available or doubtful, ≥ 25% chance of playing next GW, ranked by **xP if he plays** = Σ xp / p_play. Exact, not a heuristic: a player who doesn't play scores 0, so E[pts] = P(plays)·E[pts | plays]. Each row says why it's a risk: doubtful (FPL's news), may not play (< 80%), easy fixtures (club among the 5 lowest average FPL difficulty over 6 GWs, ties included), else differential. Underrated players shown aren't repeated.
+
+**Real counts (679 players, data as of 9 Dec 22:26 UTC):** 113 qualify as underrated (top 10: 7 DEF, 3 MID; #1 Ahoka £4.4m, 0.3% owned, 25.3 xP), 16 overrated (#1 Cherki, 21% owned, 8.0 vs Barnes 30.1), 290 take-the-risk candidates (141 differential, 73 easy fixtures, 66 may-not-play, 10 doubtful), 7 clubs / 233 players on an easy run. 7 of the 10 most-owned are overrated, Haaland, Raya and Evanilson not. That many reflects the model (it underrates premiums and well-owned regulars) as much as the crowd.
+
+**Leakage:** none on the page (it recommends from today's data). If these groups are ever backtested, ownership, status and news must come from the pre-deadline snapshot (`players_daily`), never the latest `prices`.
+
+**Bug found in the browser:** a table's selection is a row number, so after changing the position filter, the selected row pointed at a different player and reopened his dialog. Fixed by keying each table on the filter.
+
+**Tests:** `tests/test_picks.py` (10) on eight hand-checkable midfielders: xP-if-plays division (and no division by zero), fixture runs with ties, each group's members and order, an injured alternative never suggested, the position filter applied after the rules. The page renders headless in `tests/test_app.py`. Full suite: 186 passed.
+
 ## 2026-12-10 (content agent): social posts that can't state a wrong number
 
 **Why:** the website needs visitors. FPL players live on TikTok and Instagram, and the engine already makes the numbers those accounts post by hand.
