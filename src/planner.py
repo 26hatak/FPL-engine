@@ -71,7 +71,8 @@ def plan_transfers(owned: dict[int, int], bank: int, free_transfers: int,
                    players: pd.DataFrame, xp_wide: pd.DataFrame, *,
                    delta: float = DELTA, bench_weight: float = BENCH_WEIGHT,
                    hit_cost: float = HIT_COST, max_hits: int | None = None,
-                   lock: tuple = (), ban: tuple = (), n_options: int = 1) -> list[TransferPlan]:
+                   lock: tuple = (), ban: tuple = (), n_options: int = 1,
+                   wildcard_first: bool = False) -> list[TransferPlan]:
     """The best `n_options` plans whose THIS-week transfers all differ.
 
     owned: player_code -> selling price (tenths of £m) for your 15 players.
@@ -82,6 +83,12 @@ def plan_transfers(owned: dict[int, int], bank: int, free_transfers: int,
     Options 2 and 3 come from re-solving with a "no-good cut" that forbids the
     exact set of this-week moves already returned (the usual trick for the
     k best solutions of a binary program).
+
+    wildcard_first: the first week is a wildcard (unlimited free transfers, e.g.
+    a new team picking 15 from £100m with owned={}), and the normal rules apply
+    from the week after (1 free transfer, banking up to 5, -4 per extra). So the
+    squad is chosen together with the transfers planned after it, instead of
+    as one squad held for the whole horizon (what wildcard.solve_wildcard does).
     """
     gws = list(xp_wide.columns)
     missing = set(owned) - set(players.index)
@@ -112,10 +119,16 @@ def plan_transfers(owned: dict[int, int], bank: int, free_transfers: int,
         last_bank = money[prev[gw]] if prev[gw] is not None else bank
         prob += money[gw] == last_bank + pulp.lpSum(sell_price[p] * sell[p, gw] - price[p] * buy[p, gw]
                                                     for p in pool), f"bank_{gw}"
-        prob += pulp.lpSum(buy[p, gw] for p in pool) == free[gw] + hits[gw], f"transfers_{gw}"
-        prob += free[gw] <= ft[gw], f"free_limit_{gw}"
+        if wildcard_first and prev[gw] is None:     # unlimited and free; uses up no free transfer
+            prob += hits[gw] == 0, "wildcard_no_hits"
+            prob += free[gw] == 0, "wildcard_free"
+            prob += ft[gw] == 0, "ft_start"          # so the week after starts with exactly 1
+        else:
+            prob += pulp.lpSum(buy[p, gw] for p in pool) == free[gw] + hits[gw], f"transfers_{gw}"
+            prob += free[gw] <= ft[gw], f"free_limit_{gw}"
         if prev[gw] is None:
-            prob += ft[gw] == min(free_transfers, MAX_FREE_TRANSFERS), "ft_start"
+            if not wildcard_first:
+                prob += ft[gw] == min(free_transfers, MAX_FREE_TRANSFERS), "ft_start"
         else:
             prob += ft[gw] <= ft[prev[gw]] - free[prev[gw]] + 1, f"ft_carry_{gw}"
         add_squad_rules(prob, {p: x[p, gw] for p in pool}, players, budget=None, name=f"_{gw}")
@@ -147,7 +160,7 @@ def plan_transfers(owned: dict[int, int], bank: int, free_transfers: int,
             squads={gw: sorted(p for p in pool if x[p, gw].value() > 0.5) for gw in gws},
             starters=starters, captain=captain,
             bank={gw: round(money[gw].value()) for gw in gws},
-            free_transfers=replay_free_transfers(free_transfers, buys, n_hits, gws)))
+            free_transfers=replay_free_transfers(free_transfers, buys, n_hits, gws, wildcard_first)))
         chosen = [v for v in moves if v.value() > 0.5]
         prob += (pulp.lpSum(chosen) - pulp.lpSum(v for v in moves if v.value() <= 0.5)
                  <= len(chosen) - 1), f"not_option_{k}"
@@ -169,25 +182,32 @@ def candidate_pool(players: pd.DataFrame, xp_wide: pd.DataFrame, owned, top: int
     return players.loc[sorted(keep)]
 
 
-def replay_free_transfers(start: int, buys: dict, hits: dict, gws: list[int]) -> dict[int, int]:
+def replay_free_transfers(start: int, buys: dict, hits: dict, gws: list[int],
+                          wildcard_first: bool = False) -> dict[int, int]:
     """Free transfers available before each week. Not read from the solver's ft:
     those are "<=" bounds, and where a free transfer is worth nothing (the last
-    week) the solver may leave ft below what the rules give."""
+    week) the solver may leave ft below what the rules give.
+    A wildcard first week reports 0 (its transfers are unlimited) and leaves 1."""
     ft, out = min(start, MAX_FREE_TRANSFERS), {}
-    for gw in gws:
+    for k, gw in enumerate(gws):
+        if wildcard_first and k == 0:
+            out[gw], ft = 0, 1
+            continue
         out[gw] = ft
         ft = min(MAX_FREE_TRANSFERS, ft - (len(buys[gw]) - hits[gw]) + 1)
     return out
 
 
 def check_transfer_plan(plan: TransferPlan, owned: dict[int, int], bank: int, free_transfers: int,
-                        players: pd.DataFrame, gws: list[int], max_hits: int | None = None) -> list[str]:
+                        players: pd.DataFrame, gws: list[int], max_hits: int | None = None,
+                        wildcard_first: bool = False) -> list[str]:
     """Every rule the plan breaks, in words; empty = legal. Replays the plan
     week by week in plain Python, independent of the MILP (like check_plan)."""
     problems = []
     squad, money, ft = set(owned), bank, min(free_transfers, MAX_FREE_TRANSFERS)
     sell_price = dict(owned)
-    for gw in gws:
+    for k, gw in enumerate(gws):
+        wildcard = wildcard_first and k == 0
         buys, sells = set(plan.buys[gw]), set(plan.sells[gw])
         if not sells <= squad:
             problems.append(f"GW{gw}: sells players not owned {sorted(sells - squad)}")
@@ -204,14 +224,14 @@ def check_transfer_plan(plan: TransferPlan, owned: dict[int, int], bank: int, fr
             problems.append(f"GW{gw}: bank {money} below zero")
         if money != plan.bank[gw]:
             problems.append(f"GW{gw}: bank {plan.bank[gw]} reported, {money} replayed")
-        need_hits = max(0, len(buys) - ft)
+        need_hits = 0 if wildcard else max(0, len(buys) - ft)
         if plan.hits[gw] != need_hits:
             problems.append(f"GW{gw}: {plan.hits[gw]} hits for {len(buys)} transfers with {ft} free")
         if max_hits is not None and need_hits > max_hits:
             problems.append(f"GW{gw}: {need_hits} hits, at most {max_hits} allowed")
-        if plan.free_transfers[gw] != ft:
+        if plan.free_transfers[gw] != (0 if wildcard else ft):
             problems.append(f"GW{gw}: {plan.free_transfers[gw]} free transfers reported, {ft} replayed")
-        ft = min(MAX_FREE_TRANSFERS, ft - (len(buys) - need_hits) + 1)
+        ft = 1 if wildcard else min(MAX_FREE_TRANSFERS, ft - (len(buys) - need_hits) + 1)
         problems += [f"GW{gw}: {msg}" for msg in check_plan(plan.week(gw), players, [gw], budget=10**9)]
     return problems
 

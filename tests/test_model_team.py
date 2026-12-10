@@ -87,3 +87,54 @@ def test_real_decisions_are_legal():
         assert set(d["xp_horizon"]) >= {str(p) for p in d["squad"] + d["sells"]}
         assert d["captain_options"][0][0] == d["captain"]
         assert [o[1] for o in d["captain_options"]] == sorted((o[1] for o in d["captain_options"]), reverse=True)
+    assert len(first["plan_ahead"]) == len(first["horizon_gws"]) - 1
+
+
+@pytest.mark.skipif(not Path("data/processed/xp_components.parquet").exists(), reason="needs built data")
+def test_planning_ahead_never_loses_to_a_fixed_squad():
+    """The first-week plan (wildcard + planned transfers after it) can always fall back
+    to holding the fixed wildcard squad, so on the same pool it must score at least as well."""
+    from planner import (candidate_pool, check_transfer_plan, no_transfers, plan_transfers,
+                         score_transfer_plan)
+    from wildcard import load_inputs, solve_wildcard
+    players, xp = load_inputs(Path("data/processed"))
+    fixed = solve_wildcard(players, xp, budget=1000)
+    pool = candidate_pool(players, xp, {p: int(players.at[p, "price"]) for p in fixed.squad})
+    ahead = plan_transfers({}, 1000, 0, pool, xp.loc[pool.index], wildcard_first=True)[0]
+    assert check_transfer_plan(ahead, {}, 1000, 0, pool, list(xp.columns), wildcard_first=True) == []
+    owned = {p: int(players.at[p, "price"]) for p in fixed.squad}
+    hold = no_transfers(owned, 1000 - sum(owned.values()), 1, pool, xp.loc[pool.index])
+    assert score_transfer_plan(ahead, xp.loc[pool.index]) >= score_transfer_plan(hold, xp.loc[pool.index]) - 1e-6
+    assert ahead.free_transfers[xp.columns[1]] == 1          # normal rules from the week after
+
+
+def _fake_snapshot(raw_daily: Path, deadlines: dict[int, datetime]) -> None:
+    import gzip
+    import json
+    snap = raw_daily / "2026-12-10T00-00-00Z"
+    snap.mkdir(parents=True)
+    events = [{"id": gw, "deadline_time": d.isoformat(), "finished": False, "average_entry_score": 0,
+               "highest_score": None} for gw, d in deadlines.items()]
+    with gzip.open(snap / "bootstrap-static.json.gz", "wt") as f:
+        json.dump({"events": events}, f)
+
+
+@pytest.mark.skipif(not Path("data/processed/xp_components.parquet").exists(), reason="needs built data")
+def test_redecide_only_rewrites_the_next_gameweek_and_says_why(tmp_path):
+    """A decision is never overwritten by the normal run; --redecide re-runs the
+    algorithm for the next gameweek only, and records the first version's time and the reason."""
+    import json
+    from model_team import decide
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    raw, mdir = tmp_path / "daily", tmp_path / "model_team"
+    _fake_snapshot(raw, {15: now + timedelta(hours=30), 16: now + timedelta(days=7)})
+    path = decide(now=now, model_dir=mdir, raw_daily=raw)
+    first = json.loads(path.read_text())
+    assert decide(now=now + timedelta(hours=1), model_dir=mdir, raw_daily=raw) is None     # never overwrites
+    again = decide(now=now + timedelta(hours=1), model_dir=mdir, raw_daily=raw, redecide="new optimizer")
+    assert again == path
+    revised = json.loads(path.read_text())["revised"]
+    assert revised == {"first_decided_at": first["decided_at"], "reason": "new optimizer"}
+    # After GW15's deadline the next gameweek is GW16, so GW15 can't be touched any more.
+    later = now + timedelta(hours=31)
+    assert decide(now=later, model_dir=mdir, raw_daily=raw, redecide="x") != path

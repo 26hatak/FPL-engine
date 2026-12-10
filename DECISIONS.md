@@ -2,13 +2,31 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-10: the model team plans its future transfers from week one
+
+**Why:** the model team's first week used the wildcard optimizer, which holds one squad for all six weeks: it values a player by his six-week total and never plans a transfer. But the team *will* make a free transfer every week, so the first squad should be chosen knowing that. A player whose good run starts next week can be bought next week; this week's slot can go to someone with a good fixture now. (From the second week on, the planner already did this: it plans six weeks of transfers on each week's own xP and makes only this week's moves.)
+
+**What:** `plan_transfers(..., wildcard_first=True)`: the first week allows unlimited free transfers (picking 15 from £100m with nothing owned), then the normal rules apply (1 free a week, bank up to 5, −4 per extra). The independent checker and the free-transfer replay know the rule too. `model_team` uses it for the first week and now saves the planned moves for later weeks (`plan_ahead`), which the Watch it play page shows as "The plan ahead".
+
+**Numbers (GW15–20 predictions as of Dec 9, 22:26):**
+- Planner objective (discounted 0.9/week, −4 per hit): plan-ahead **273.1** vs fixed squad **270.9**.
+- XI xP over six weeks, captain doubled, undiscounted: **340.3 vs 337.4** (+2.9, under 1%).
+- First-week squad: 14 of 15 the same. The one change is the timing case: Thiaw (£4.9m, 4.28 xP in GW15) instead of Muharemović (£5.3m, 3.82 in GW15 at Liverpool, 4.77 in GW16), with Thiaw → Muharemović planned for GW16 (+4.0 xP from then on). Later planned moves: De Cuyper → Branthwaite (GW17), Branthwaite → Elvedi (GW18), Haaland → Isak (GW19), Gomez → B.Fernandes (GW20).
+- Same answer with a 175-player pool as with 118; solves in ~6 s.
+
+**Why the gain is small, and why it still matters:** most of a six-week squad is the same either way; the difference is a handful of timed moves, each worth a point or two in expectation. Each planned move also chases a small predicted edge, so it is exposed to the optimizer's curse; the later moves will change as predictions update (rolling horizon). The structure is right: the model's real rules (one free transfer a week) are now in the first decision too.
+
+**GW15 re-decided (Dec 10, 01:26 UTC, before the Sat 13:30 deadline):** `python src/model_team.py --redecide "<reason>"`, a new option that re-runs the same algorithm for the *next* gameweek only and writes a `revised` field (first version's time + reason). The rule became "never edited after the deadline"; both versions are in git, and the Watch it play page says it was re-made and why. Only change: Thiaw in for Muharemović (planned back in GW16), Silva to the bench; captain Barnes, vice Haaland unchanged; bank £1.2m. The real FPL team was updated to match.
+
+**Guard:** `test_planning_ahead_never_loses_to_a_fixed_squad`: on real data, holding the fixed squad is one of the plans plan-ahead considers, so its objective must be at least as high, and the week after must start with exactly 1 free transfer.
+
 ## 2026-12-09 (model team): the model plays FPL in public
 
 **Why:** a walk-forward Spearman is a statistic; a team with a season score is a result anyone can check, and it tests the whole chain (xP → optimizer → transfers → points) instead of only the ranking.
 
 **What:** `src/model_team.py` + the "Model team" page.
 - **GW15 (first week): a wildcard from £100m.** Expected 54.8 points with Barnes captain, £0.8m left. Decided Dec 9, 23:04 UTC, 62 h before the deadline (forced, as the first squad).
-- **Every week after:** the daily job decides in its first run within 48 h of the deadline, using the transfer planner on the team's real state (selling prices, bank, banked free transfers) and making only this week's moves. Hits are allowed when the planner thinks they pay. Commits `data/model_team/gwNN.json`; never edited afterwards.
+- **Every week after:** the daily job decides in its first run within 48 h of the deadline, using the transfer planner on the team's real state (selling prices, bank, banked free transfers) and making only this week's moves. Hits are allowed when the planner thinks they pay. Commits `data/model_team/gwNN.json`; never edited after its deadline (see 2026-12-10 for the one before-deadline re-decision).
 - **Scored like FPL:** auto-subs (first bench player who played, if 1 GK / 3+ DEF / 1+ FWD still holds; GK only for GK), captain doubles or the vice-captain if he didn't play, −4 per hit. Compared with FPL's average and highest score each week, and with its own expected points (the gap = the optimizer's curse, measured).
 - **Mirror:** the same moves on a real FPL team for an official rank: "FPL Engine Model", team ID 11399814 (`data/model_team/config.json`). GW15 entered on Dec 10: same 15 players, £0.8m in the bank, same XI, bench order, captain and vice, checked against the decision file before saving. Entered by hand, so the paper team is the record.
 
