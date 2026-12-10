@@ -43,10 +43,37 @@ def get(path: str, **params) -> dict:
     return r.json()
 
 
+def paste_problem(kind: str, value: str) -> str | None:
+    """Why a pasted value can't be right, or None if it looks fine. Catches the usual
+    slips (empty paste, the token pasted where the secret goes) before Meta sees it."""
+    if not value:
+        return "nothing was pasted"
+    if kind == "app_id" and not value.isdigit():
+        return "an App ID is only digits"
+    if kind == "secret":
+        if value.startswith("EAA"):
+            return "that's the access token, not the app secret"
+        if len(value) != 32 or any(c not in "0123456789abcdef" for c in value.lower()):
+            return f"an app secret is 32 letters/digits (0-9, a-f); this was {len(value)} characters"
+    if kind == "token" and not value.startswith("EAA"):
+        return "an access token starts with EAA"
+    return None
+
+
+def ask(kind: str, prompt: str, hidden: bool = True) -> str:
+    """Ask until the paste looks right (hidden prompts show nothing while you paste)."""
+    while True:
+        value = (getpass.getpass(prompt) if hidden else input(prompt)).strip()
+        problem = paste_problem(kind, value)
+        if problem is None:
+            return value
+        print(f"  That doesn't look right: {problem}. Try again.")
+
+
 def main() -> None:
-    app_id = input("App ID: ").strip()
-    secret = getpass.getpass("App secret (hidden): ").strip()
-    short = getpass.getpass("Access token from the Graph API Explorer (hidden): ").strip()
+    app_id = ask("app_id", "App ID: ", hidden=False)
+    secret = ask("secret", "App secret, from App settings > Basic > Show (hidden, paste + Enter): ")
+    short = ask("token", "Access token from the Graph API Explorer, starts with EAA (hidden, paste + Enter): ")
     long_user = get("oauth/access_token", grant_type="fb_exchange_token", client_id=app_id,
                     client_secret=secret, fb_exchange_token=short)["access_token"]
     accounts = get("me/accounts", fields="name,access_token,instagram_business_account", access_token=long_user)
