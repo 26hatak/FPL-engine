@@ -5,9 +5,13 @@
 Eight pages, each a file in app/views/. The theme is in .streamlit/config.toml;
 the few styles Streamlit's theme can't set are below.
 """
+from pathlib import Path
+
 import streamlit as st
 
-st.set_page_config(page_title="FPL Engine", page_icon=":material/sports_soccer:", layout="wide")
+BRAND = Path(__file__).resolve().parent.parent / "assets" / "brand"   # drawn by src/make_logo.py
+st.set_page_config(page_title="FPL Engine", page_icon=str(BRAND / "icon.png"), layout="wide")
+st.logo(str(BRAND / "logo_header.png"), size="large")
 
 st.html("""<style>
 .block-container{max-width:1240px;padding-top:4.2rem}

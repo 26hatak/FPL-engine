@@ -387,6 +387,18 @@ def test_instagram_setup_picks_the_page_with_instagram():
         setup.pick_page({"data": [{"name": "Other page", "access_token": "A"}]})
 
 
+def test_instagram_setup_catches_swapped_pastes():
+    import content_setup_instagram as setup
+    assert setup.paste_problem("secret", "0123456789abcdef0123456789abcdef") is None
+    assert "access token" in setup.paste_problem("secret", "EAAfake")
+    assert setup.paste_problem("secret", "") == "nothing was pasted"
+    assert "32" in setup.paste_problem("secret", "abc123")
+    assert setup.paste_problem("token", "EAAfake") is None
+    assert "EAA" in setup.paste_problem("token", "0123456789abcdef0123456789abcdef")
+    assert setup.paste_problem("app_id", "1483537889957779") is None
+    assert setup.paste_problem("app_id", "FPL") is not None
+
+
 def test_telegram_setup_finds_the_private_chat():
     import content_setup_telegram as tg
     updates = {"ok": True, "result": [
