@@ -1,7 +1,7 @@
 """The hourly check that starts the model team's final, pre-deadline run."""
 from datetime import datetime, timedelta, timezone
 
-from deadline_gate import in_final_window, is_due, next_deadline
+from deadline_gate import in_final_window, is_due, next_deadline, wait_seconds
 
 DEADLINE = datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)
 NXT = (16, DEADLINE)
@@ -21,6 +21,16 @@ def test_due_only_when_the_decision_is_not_final_yet():
     assert not is_due(now, NXT, {"stage": "final"})
     assert not is_due(now, NXT, {"gw": 15})             # older files (no stage) count as final
     assert not is_due(DEADLINE - timedelta(hours=10), NXT, {"stage": "early"})
+
+
+def test_an_early_check_waits_until_three_and_a_half_hours_before():
+    early = {"stage": "early"}
+    assert wait_seconds(DEADLINE - timedelta(hours=8), NXT, early) == 4.5 * 3600
+    assert wait_seconds(DEADLINE - timedelta(hours=8.5), NXT, early) == 5 * 3600      # under GitHub's 6 h limit
+    assert wait_seconds(DEADLINE - timedelta(hours=9), NXT, early) == 0               # too early: a later check gets it
+    assert wait_seconds(DEADLINE - timedelta(hours=3), NXT, early) == 0               # already in the window
+    assert wait_seconds(DEADLINE - timedelta(hours=8), NXT, {"stage": "final"}) == 0
+    assert wait_seconds(DEADLINE, None, None) == 0
 
 
 def test_next_deadline_skips_past_ones():

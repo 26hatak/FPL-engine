@@ -6,7 +6,7 @@ transfers, hits, bank and each player's xP, all decided before the deadline.
 
 - **Who decides:** GitHub Actions, in two stages. The daily job's first run
   within 48 hours of a deadline writes an early decision (`"stage": "early"`),
-  the fallback. An hourly check (`src/deadline_gate.py`) starts one more run
+  the fallback. An hourly check (`.github/workflows/deadline.yml`) starts one more run
   1-4 hours before the deadline: fresh FPL snapshot (team news: status, chance
   of playing), rebuilt predictions, and the final decision (`"stage": "final"`,
   with a `revised` note). Mirror the real team after the final one. No human edits. Files are never changed after their deadline;

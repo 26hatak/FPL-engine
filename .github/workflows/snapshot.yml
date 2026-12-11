@@ -3,45 +3,23 @@ name: fpl-snapshot
 on:
   schedule:
     - cron: "17 7 * * *"   # every day at 07:17 UTC, after FPL's overnight price changes
-    - cron: "47 * * * *"   # hourly check: is the model team's final pre-deadline decision due?
   workflow_dispatch:         # adds a "Run workflow" button for manual runs
+  workflow_call:             # lets deadline.yml run this same job a few hours before a deadline
 
 permissions:
   contents: write            # lets the job commit the new data
 
-concurrency:                 # never two runs pushing at once; a second one waits its turn
-  group: fpl-snapshot
-  cancel-in-progress: false
-
 jobs:
-  # The hourly run stops here unless a deadline is 1-4 h away and this gameweek's
-  # decision isn't final yet (src/deadline_gate.py: standard library only, so no
-  # install; reads just that one file from the repo).
-  gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      due: ${{ steps.check.outputs.due }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: src/deadline_gate.py
-          sparse-checkout-cone-mode: false
-      - id: check
-        run: |
-          if [ "${{ github.event.schedule }}" = "47 * * * *" ]; then
-            python3 src/deadline_gate.py >> "$GITHUB_OUTPUT"
-          else
-            echo "due=true" >> "$GITHUB_OUTPUT"   # the daily run and manual runs always go ahead
-          fi
-
   snapshot:
-    needs: gate
-    if: needs.gate.outputs.due == 'true'
     runs-on: ubuntu-latest
+    concurrency:             # never two runs pushing at once; a second one waits its turn
+      group: fpl-data
+      cancel-in-progress: false
     timeout-minutes: 60      # a history refresh takes ~12 min; stop anything stuck
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # the newest commit, even if this run waited in a queue for hours
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
