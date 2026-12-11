@@ -77,6 +77,16 @@ What was tried, why, and what happened, with real numbers. Newest first.
 
 **Tests:** `tests/test_content.py` (26): six-week sums, blank-GW labels, avoid/targets/captain/AI-team/results picks on hand-checkable data, every shown value in `spec.numbers`, the checker rejecting invented numbers and names, writer fallbacks (bad JSON, API error), slide sizes, the weekly calendar, Instagram create → poll → publish order (mocked), per-platform records. Not yet run against the real Instagram, Telegram or Claude APIs (no accounts yet).
 
+## 2026-12-10: the model team decides with the latest team news
+
+**Why:** knowing who plays is the biggest lever we have measured (2026-11-24: a minutes oracle lifts Spearman 0.720 → 0.903). The daily job ran at 07:17 UTC and the model team decided in the first run within 48 h of the deadline, so for a Saturday 13:30 deadline it decided on Friday morning, before most press conferences. FPL already turns press-conference news into structured fields (status, chance_of_playing_next_round, news) within hours; the problem was timing, not the source.
+
+**What:** two stages. The first run within 48 h writes an early decision (`"stage": "early"`, the fallback). An hourly GitHub Actions check (`src/deadline_gate.py`, standard library only, one request to FPL and one to the repo's public files) starts a full run when a deadline is 1–4 h away and the decision isn't final: fresh snapshot, rebuilt predictions, and the final decision (`"stage": "final"`, with a `revised` note saying why). If that run fails, the early pick stands. Decisions without a stage (GW15) count as final, so two-stage starts at GW16. `concurrency` stops two runs pushing at once.
+
+**Why not scrape news sites (considered):** no point-in-time archive of past press conferences, so it couldn't be backtested; text → P(start) is its own model needing calibration; most sites forbid scraping or are paywalled. If wanted later: log a permitted source with timestamps from day one, evaluate after a few weeks.
+
+**Leakage note:** the extra snapshot is taken before the deadline, so it is point-in-time. Past gameweeks' `snap_*` features came from the 07:17 snapshot, the current one's from a fresher one: a small, deliberate shift in favour of better information.
+
 ## 2026-12-10: the model team plans its future transfers from week one
 
 **Why:** the model team's first week used the wildcard optimizer, which holds one squad for all six weeks: it values a player by his six-week total and never plans a transfer. But the team *will* make a free transfer every week, so the first squad should be chosen knowing that. A player whose good run starts next week can be bought next week; this week's slot can go to someone with a good fixture now. (From the second week on, the planner already did this: it plans six weeks of transfers on each week's own xP and makes only this week's moves.)

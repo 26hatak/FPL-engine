@@ -43,6 +43,7 @@ import pandas as pd
 
 from fpl_sync import selling_price
 from planner import HIT_COST, MAX_FREE_TRANSFERS, candidate_pool, check_transfer_plan, plan_transfers
+from deadline_gate import in_final_window
 from wildcard import load_inputs
 
 PROCESSED = Path("data/processed")
@@ -156,8 +157,12 @@ def decide_gw(gw: int, decisions: dict[int, dict], players: pd.DataFrame, xp_wid
 def decide(now: datetime | None = None, force: bool = False, processed: Path = PROCESSED,
            model_dir: Path = MODEL_DIR, raw_daily: Path = RAW_DAILY, redecide: str = "") -> Path | None:
     """Write the next gameweek's decision if its deadline is due (or force).
-    Never overwrites, except with redecide="<reason>": that re-runs the algorithm
-    for the next gameweek only (whose deadline hasn't passed), never a past one."""
+
+    Two stages. The first run within 48 h of the deadline writes an "early"
+    decision (the fallback). A run in the final window, a few hours before the
+    deadline (src/deadline_gate.py), re-makes it once as "final", with the
+    latest team news. Otherwise never overwrites, except with redecide="<reason>"
+    (by hand, next gameweek only, before its deadline). Past gameweeks are never touched."""
     now = now or datetime.now(timezone.utc)
     events = latest_events(raw_daily)
     upcoming = events[events["deadline_time"] > now].sort_values("gw")
@@ -168,7 +173,19 @@ def decide(now: datetime | None = None, force: bool = False, processed: Path = P
     path = model_dir / f"gw{gw:02d}.json"
     decisions = load_decisions(model_dir)
     previous = json.loads(path.read_text()) if path.exists() else None
-    if gw < FIRST_GW or (previous and not redecide) or not (force or redecide or due(now, deadline)):
+    final_now = in_final_window(now, deadline)
+    if gw < FIRST_GW:
+        return None
+    if previous:
+        if redecide:
+            reason = redecide
+        elif final_now and previous.get("stage", "final") == "early":
+            hours = (deadline - now).total_seconds() / 3600
+            reason = (f"The final decision, {hours:.0f} hours before the deadline, with the latest team news. "
+                      "The first one was a fallback in case this run failed.")
+        else:
+            return None
+    elif not (force or due(now, deadline)):
         return None
     players, xp_wide = load_inputs(processed)
     as_of = str(pd.read_parquet(processed / "xp_components.parquet", columns=["as_of"])["as_of"].iloc[0])
@@ -177,7 +194,8 @@ def decide(now: datetime | None = None, force: bool = False, processed: Path = P
     if previous:
         decision["revised"] = {"first_decided_at": previous.get("revised", {}).get("first_decided_at",
                                                                                previous["decided_at"]),
-                               "reason": redecide}
+                               "reason": reason}
+    decision["stage"] = "final" if final_now else previous.get("stage", "final") if previous else "early"
     model_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(decision, indent=1) + "\n")
     return path
@@ -258,7 +276,8 @@ def build_tables(processed: Path = PROCESSED, model_dir: Path = MODEL_DIR,
                       "xp_as_of": d.get("xp_as_of", ""), "horizon_gws": len(d.get("horizon_gws", [])),
                       "captain_options": json.dumps(d.get("captain_options", [])),
                       "plan_ahead": json.dumps(d.get("plan_ahead", [])),
-                      "revised": json.dumps(d.get("revised", {}))})
+                      "revised": json.dumps(d.get("revised", {})),
+                      "stage": d.get("stage", "final")})
         order = {p: k for k, p in enumerate(d["starters"] + d["bench"])}
         for p in d["squad"]:
             role = "XI" if p in d["starters"] else "bench"

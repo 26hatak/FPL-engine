@@ -79,7 +79,9 @@ if row["finished"]:
 elif deadline_passed:
     status = "In play: the deadline has passed and the matches are on. Points come in when the gameweek ends."
 else:
-    status = f"Locked in. The deadline is {when(row['deadline'])}."
+    status = (f"Early pick. The final decision comes about 3 hours before the deadline "
+              f"({when(row['deadline'])}), with the latest team news." if row.get("stage") == "early"
+              else f"Locked in. The deadline is {when(row['deadline'])}.")
 st.markdown(f"## GW{gw}")
 st.markdown(status)
 
@@ -208,8 +210,10 @@ st.dataframe(log[["gw", "n_transfers", "hits", "captain", "expected", "points", 
 
 with st.expander("The rules it plays by"):
     st.markdown(
-        "- **No human edits.** The daily job decides in its first run within 48 hours of each deadline: "
-        "late enough for most team news.\n"
+        "- **No human edits.** An automatic job makes an early pick up to 48 hours before each deadline, "
+        "then the final decision about 3 hours before it, after a fresh download of FPL's injury and "
+        "availability news (most press conferences are done by then). If that late run fails, the early "
+        "pick stands.\n"
         "- **First week: a wildcard** from £100m, like any new FPL team. After that: one free transfer a "
         "week, banking up to five, and −4 for each extra transfer, exactly as in FPL. The transfer planner "
         "looks six weeks ahead and makes only this week's moves.\n"

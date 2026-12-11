@@ -138,3 +138,21 @@ def test_redecide_only_rewrites_the_next_gameweek_and_says_why(tmp_path):
     # After GW15's deadline the next gameweek is GW16, so GW15 can't be touched any more.
     later = now + timedelta(hours=31)
     assert decide(now=later, model_dir=mdir, raw_daily=raw, redecide="x") != path
+
+
+@pytest.mark.skipif(not Path("data/processed/xp_components.parquet").exists(), reason="needs built data")
+def test_early_pick_then_one_final_decision_with_team_news(tmp_path):
+    """48 h before: an early pick. 1-4 h before: re-made once as final, saying why.
+    Later runs in the window don't touch it again."""
+    import json
+    from model_team import decide
+    deadline = datetime(2026, 12, 12, 13, 30, tzinfo=timezone.utc)
+    raw, mdir = tmp_path / "daily", tmp_path / "model_team"
+    _fake_snapshot(raw, {15: deadline, 16: deadline + timedelta(days=7)})
+    path = decide(now=deadline - timedelta(hours=30), model_dir=mdir, raw_daily=raw)
+    assert json.loads(path.read_text())["stage"] == "early"
+    assert decide(now=deadline - timedelta(hours=10), model_dir=mdir, raw_daily=raw) is None
+    assert decide(now=deadline - timedelta(hours=3), model_dir=mdir, raw_daily=raw) == path
+    final = json.loads(path.read_text())
+    assert final["stage"] == "final" and "latest team news" in final["revised"]["reason"]
+    assert decide(now=deadline - timedelta(hours=2), model_dir=mdir, raw_daily=raw) is None
