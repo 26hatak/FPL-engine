@@ -1,5 +1,7 @@
 # Social media research: what FPL content gets views (2026-12-09)
 
+> Sounds are researched again every week by the content job (`src/content_sounds.py`); each week's picks, with the page that showed them trending, are logged in `data/content/sounds.json`.
+
 Goal: TikTok + Instagram accounts that bring people to https://fplengine.streamlit.app.
 Method: TikTok's public tag and profile pages, read in a browser on Dec 9, 2026 (GW15 week), plus web sources (listed at the end).
 Instagram pages need a login to browse, so the Instagram notes come from web sources, not counts.

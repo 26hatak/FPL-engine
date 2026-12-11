@@ -99,13 +99,74 @@ def test_ai_team_lists_transfers_and_captain(tbl):
                 "starters": [2, 3, 4], "xp": {"2": 5.0, "3": 8.0, "4": 3.0},
                 "xp_horizon": {"2": 30.0, "1": 12.0, "3": 43.0, "4": 18.0}}
     spec = cp.ai_team(decision, tbl)
-    assert spec.rows[0].name == "Bargain" and spec.rows[0].detail == "In for Popular"
-    assert spec.rows[0].value == "+18.0 pts" and spec.rows[0].tag == "TRANSFER IN"
-    assert spec.rows[-1].name == "Striker" and spec.rows[-1].tag == "CAPTAIN"
+    by_name = {r.name: r for r in spec.rows}
+    assert [r.name for r in spec.rows] == ["Wall", "Bargain", "Striker"]    # team-sheet order: DEF, MID, FWD
+    bought = by_name["Bargain"]
+    assert bought.tag == "TRANSFER IN" and bought.value == "5.0 pts"
+    assert bought.detail == "In for Popular · +18.0 pts over 6 GWs"
+    assert (bought.photo, bought.vs_photo) == (2, 1)            # bought, with who was sold beside him
+    assert by_name["Striker"].tag == "CAPTAIN" and by_name["Striker"].photo == 3
+    assert by_name["Wall"].tag == "IN THE XI"
     assert spec.extra["expected"] == pytest.approx(24.0)        # 5 + 8 + 3, captain 8 again
-    assert 24.0 in spec.numbers
-    assert (spec.rows[0].photo, spec.rows[0].vs_photo) == (2, 1)  # bought, with who was sold beside him
-    assert spec.rows[-1].photo == 3
+    assert {24.0, 18.0, 5.0, 8.0, 3.0} <= set(spec.numbers)
+
+
+def xi_table() -> pd.DataFrame:
+    """11 starters + 4 bench, codes 101-115: 2 GK, 5 DEF, 5 MID, 3 FWD."""
+    pos = ["GK"] * 2 + ["DEF"] * 5 + ["MID"] * 5 + ["FWD"] * 3
+    codes = list(range(101, 116))
+    return pd.DataFrame({"name": [f"P{c}" for c in codes], "club": "AAA", "position": pos,
+                         "fixture": "BBB (H)"}, index=codes)
+
+
+def xi_decision(**kw) -> dict:
+    starters = [101, 103, 104, 105, 106, 108, 109, 110, 111, 113, 114]   # 1 GK, 4 DEF, 4 MID, 2 FWD
+    xp = {str(c): float(c - 100) for c in range(101, 116)}                # P115 best, P101 worst
+    d = {"gw": 15, "wildcard": True, "buys": list(range(101, 116)), "sells": [], "hits": 0,
+         "captain": 113, "starters": starters, "bench": [102, 107, 112, 115], "xp": xp,
+         "xp_horizon": {k: 6 * v for k, v in xp.items()}}
+    return {**d, **kw}
+
+
+def test_ai_team_shows_the_whole_starting_xi_on_a_wildcard():
+    spec = cp.ai_team(xi_decision(), xi_table())
+    assert len(spec.rows) == 11
+    assert [r.photo for r in spec.rows] == xi_decision()["starters"]     # GK, DEF, MID, FWD, as listed
+    assert [r.tag for r in spec.rows].count("CAPTAIN") == 1
+    assert next(r for r in spec.rows if r.tag == "CAPTAIN").name == "P113"
+    assert all(r.value.endswith(" pts") for r in spec.rows)
+
+
+def test_ai_team_bench_buy_is_shown_after_the_xi():
+    d = xi_decision(wildcard=False, buys=[110, 115], sells=[150, 151])
+    tbl = pd.concat([xi_table(), pd.DataFrame({"name": ["Sold1", "Sold2"], "club": "CCC",
+                                               "position": "MID", "fixture": ""}, index=[150, 151])])
+    spec = cp.ai_team(d, tbl)
+    assert len(spec.rows) == 12
+    assert spec.rows[-1].name == "P115" and spec.rows[-1].tag == "TRANSFER IN · BENCH"
+    assert spec.rows[-1].vs_photo == 151
+    assert next(r for r in spec.rows if r.name == "P110").tag == "TRANSFER IN"
+
+
+@pytest.mark.parametrize("platform, n", [("tiktok", 13), ("instagram", 10)])
+def test_ai_team_slides_fit_each_platform(tmp_path, platform, n):
+    """TikTok takes the whole XI (cover + 11 + end); an Instagram carousel posted
+    through the API holds at most 10, so it keeps the captain, the transfers and
+    the highest predictions, still in team-sheet order."""
+    import content_render as cr
+    import content_script as cs
+    d = xi_decision(wildcard=False, buys=[101], sells=[150])
+    tbl = pd.concat([xi_table(), pd.DataFrame({"name": ["Sold"], "club": "CCC", "position": "GK",
+                                               "fixture": ""}, index=[150])])
+    spec = cp.ai_team(d, tbl)
+    paths = cr.render_slides(spec, cs.template_text(spec), tmp_path, platform)
+    assert len(paths) == n
+    kept = cr.rows_for(spec, platform)
+    if platform == "instagram":
+        codes = [r.photo for r in kept]
+        assert 113 in codes and 101 in codes                        # captain and the transfer stay
+        assert codes == sorted(codes)                               # still in team-sheet order
+        assert 103 not in codes                                     # a low prediction makes way
 
 
 def test_rows_carry_photo_codes_and_the_alternative(tbl):
@@ -305,6 +366,36 @@ def test_telegram_sends_a_video_as_a_file(tmp_path, monkeypatch):
     assert sent == ["sendDocument", "sendMessage", "sendMessage"]
 
 
+@pytest.mark.parametrize("n, calls", [(13, [("sendMediaGroup", 10), ("sendMediaGroup", 3)]),
+                                      (11, [("sendMediaGroup", 10), ("sendPhoto", 1)]),
+                                      (6, [("sendMediaGroup", 6)])])
+def test_telegram_sends_every_slide_in_albums_of_ten(tmp_path, monkeypatch, n, calls):
+    """Telegram albums hold 2-10 photos: more slides go as several albums, in order,
+    and a single photo left over goes on its own."""
+    import content_publish as pub
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    paths = []
+    for k in range(n):
+        p = tmp_path / f"s{k:02d}.jpg"
+        p.write_bytes(b"x")
+        paths.append(p)
+    sent = []
+
+    class Ok:
+        def raise_for_status(self):
+            pass
+
+    def post(url, data=None, files=None, timeout=None):
+        method = url.rsplit("/", 1)[1]
+        if method != "sendMessage":
+            sent.append((method, len(files)))
+        return Ok()
+    monkeypatch.setattr(pub.requests, "post", post)
+    assert pub.send_telegram(paths, "caption")
+    assert sent == calls
+
+
 def test_long_names_shrink_to_fit(tmp_path, tbl):
     spec = cp.best_captain(tbl, n=1)
     spec.rows[0].name = "Alexander-Arnold-Featherstonehaugh"
@@ -409,3 +500,53 @@ def test_telegram_setup_finds_the_private_chat():
     assert tg.pick_chat(updates) == (222, "Me")
     with pytest.raises(SystemExit):
         tg.pick_chat({"ok": True, "result": []})
+
+
+def test_tiktok_note_carries_this_weeks_sounds(tmp_path, monkeypatch, tbl):
+    """The Telegram note under each TikTok post names the week's sound picks."""
+    from content_sounds import week_key
+    monkeypatch.setattr(run, "POSTED", tmp_path / "posted.json")
+    monkeypatch.setattr(run, "SOUNDS", tmp_path / "sounds.json")
+    today = datetime.now(timezone.utc).date()
+    (tmp_path / "sounds.json").write_text(json.dumps({week_key(today): {"at": "", "sounds": [
+        {"title": "Some Song", "artist": "Someone", "why": "", "slots": [], "source": "https://x.test"}]}}))
+    monkeypatch.setattr(run.pub.Instagram, "from_env", classmethod(lambda cls: None))
+    sent = {}
+    monkeypatch.setattr(run.pub, "send_telegram", lambda paths, cap, note: sent.update(note=note) or True)
+    spec = cp.best_captain(tbl, n=1)
+    run.publish(spec, {"hook": "h", "body": "b"}, {"tiktok": [tmp_path / "a.jpg"], "instagram": []})
+    assert "1. Some Song — Someone" in sent["note"]
+
+
+@pytest.mark.parametrize("platform, n", [("tiktok", 14), ("instagram", 10)])
+def test_pitch_slide_comes_second(tmp_path, platform, n):
+    """With the team's pitch picture: cover, pitch, the players that fit, end."""
+    import content_render as cr
+    import content_script as cs
+    from PIL import Image
+    spec = cp.ai_team(xi_decision(), xi_table())
+    pitch = Image.new("RGBA", (800, 1000), (40, 140, 80, 255))
+    paths = cr.render_slides(spec, cs.template_text(spec), tmp_path, platform, pitch=pitch)
+    assert len(paths) == n
+    second = Image.open(paths[1]).convert("RGB")
+    w, h = second.size
+    assert second.getpixel((w // 2, h // 2)) == pytest.approx((40, 140, 80), abs=12)   # the pitch, mid-slide
+
+
+def test_pitch_page_uses_the_website_pitch():
+    """The snip is the website's own pitch HTML: every player of the XI and bench
+    on it, the captain's armband, no hover hint."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+    from pitch import CSS, pitch_html
+    import content_pitch as pch
+    info = xi_table().rename(columns={"name": "web_name"}).assign(
+        team_code=3, price=5.0, selected_by_percent=10.0, news="", chance_of_playing_next_round=None)
+    d = xi_decision()
+    body = pitch_html(d["starters"], d["bench"], d["captain"], info, notes=False)
+    html = pch.page_html(body, CSS)
+    assert html.count('class="fpl-card') == 15
+    assert html.count('fpl-badge fpl-c"') == 1
+    assert "Hover over a player" not in html
+    assert "font-family:'Barlow Condensed'" in html

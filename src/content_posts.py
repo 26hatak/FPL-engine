@@ -35,6 +35,7 @@ class Row:
     vs_photo: int | None = None  # a second player in a small circle: the better pick, or who was sold
     vs_label: str = ""           # under that circle ("HILL · £5.8m")
     vs_value: str = ""           # and his number ("27.5 pts")
+    rank: float = 0.0            # higher stays when a platform takes fewer slides (see content_render.rows_for)
 
 
 @dataclass
@@ -196,42 +197,51 @@ def best_captain(tbl: pd.DataFrame, n: int = 3) -> PostSpec:
 
 
 def ai_team(decision: dict, tbl: pd.DataFrame) -> PostSpec:
-    """The model team's moves this week (from data/model_team/gwNN.json): each
-    transfer with its predicted gain over the planning horizon, then the captain."""
+    """The model team this week (from data/model_team/gwNN.json): every starter,
+    in team-sheet order (GK, DEF, MID, FWD), each with this gameweek's predicted
+    points. A player bought this week says who he replaced and the gain over the
+    planning horizon; a buy who starts on the bench comes after the XI.
+
+    `rank` on each row is what stays when a platform takes fewer slides
+    (an Instagram carousel holds 10): the captain, then the transfers, then the
+    highest predictions."""
     gw = int(decision["gw"])
     xp = {int(k): v for k, v in decision["xp"].items()}
     horizon = {int(k): v for k, v in decision.get("xp_horizon", {}).items()}
     expected = sum(xp[s] for s in decision["starters"]) + xp[decision["captain"]]
-    name = lambda c: tbl.loc[c, "name"] if c in tbl.index else str(c)   # noqa: E731
-    club = lambda c: tbl.loc[c, "club"] if c in tbl.index else ""       # noqa: E731
-    fix = lambda c: tbl.loc[c, "fixture"] if c in tbl.index else ""     # noqa: E731
+    cell = lambda c, col: tbl.loc[c, col] if c in tbl.index else ""     # noqa: E731
+    name = lambda c: cell(c, "name") or str(c)                           # noqa: E731
+    wildcard = bool(decision.get("wildcard"))
+    replaced = {} if wildcard else {int(b): int(s) for s, b in zip(decision["sells"], decision["buys"])}
+    order = {p: k for k, p in enumerate(["GK", "DEF", "MID", "FWD"])}
+    starters = sorted(map(int, decision["starters"]), key=lambda c: order.get(cell(c, "position"), 4))
+    bench_buys = [b for b in replaced if b not in starters]
+    captain = int(decision["captain"])
     rows, numbers, names = [], [_r1(expected)], []
-    if decision.get("wildcard"):
-        best = sorted((s for s in decision["starters"] if s != decision["captain"]), key=lambda s: -xp[s])[:3]
-        for s in best:
-            rows.append(Row(name(s), club(s), f"{xp[s]:.1f} pts", f"vs {fix(s)}", tag="IN THE XI", photo=int(s)))
-            numbers.append(_r1(xp[s]))
-            names += [name(s), club(s), *_clubs_in(fix(s))]
-    else:
-        for out, inn in zip(decision["sells"], decision["buys"]):
-            gain = horizon.get(inn, 0) - horizon.get(out, 0)
-            rows.append(Row(name(inn), club(inn), f"{gain:+.1f} pts", f"In for {name(out)}", tag="TRANSFER IN",
-                            photo=int(inn), vs_photo=int(out), vs_label=f"OUT: {name(out)}"))
+    for c in starters + bench_buys:
+        fixture = cell(c, "fixture")
+        detail, tag, rank, vs = (f"vs {fixture}" if fixture else ""), "IN THE XI", xp.get(c, 0.0), None
+        if c in replaced:
+            vs = replaced[c]
+            gain = horizon.get(c, 0) - horizon.get(vs, 0)
+            detail = f"In for {name(vs)} · {gain:+.1f} pts over {HORIZON} GWs"
+            tag = "TRANSFER IN" if c in starters else "TRANSFER IN · BENCH"
+            rank = 100 + gain
             numbers.append(_r1(gain))
-            names += [name(out), name(inn), club(out), club(inn)]
-    c = decision["captain"]
-    fixture = fix(c)
-    rows.append(Row(name(c), club(c), f"{xp[c]:.1f} pts", f"vs {fixture}" if fixture else "", tag="CAPTAIN",
-                    photo=int(c)))
-    numbers.append(_r1(xp[c]))
-    names += [name(c), club(c), *_clubs_in(fixture)]
-    hook = (f"An AI picked its FPL team for GW{gw}" if decision.get("wildcard")
+            names += [name(vs), cell(vs, "club")]
+        if c == captain:
+            tag, rank = "CAPTAIN", 1000.0
+        rows.append(Row(name(c), cell(c, "club"), f"{xp.get(c, 0.0):.1f} pts", detail, tag=tag, photo=c,
+                        vs_photo=vs, vs_label=f"OUT: {name(vs)}" if vs else "", rank=rank))
+        numbers.append(_r1(xp.get(c, 0.0)))
+        names += [name(c), cell(c, "club"), *_clubs_in(fixture)]
+    hook = (f"An AI picked its FPL team for GW{gw}" if wildcard
             else f"The AI made {len(decision['sells'])} transfer{'s' if len(decision['sells']) != 1 else ''} for GW{gw}")
     hits = int(decision.get("hits", 0))
     return PostSpec("ai_team", gw, f"The AI's Team For FPL GW{gw}🚨", hook, rows,
-                    numbers + [gw, HORIZON, len(decision["sells"]), hits, 4 * hits], names,
-                    extra={"expected": round(expected, 1), "hits": hits,
-                           "wildcard": bool(decision.get("wildcard"))})
+                    numbers + [gw, HORIZON, len(decision["sells"]), hits, 4 * hits], [n for n in names if n],
+                    extra={"expected": round(expected, 1), "hits": hits, "wildcard": wildcard,
+                           "captain": captain})
 
 
 def results(gw_row: dict, track: pd.DataFrame, creators: list[dict]) -> PostSpec | None:
