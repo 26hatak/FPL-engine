@@ -31,12 +31,15 @@ import requests
 import content_posts as cp
 import content_publish as pub
 from app_data import load_table
+from content_pitch import ai_team_pitch
 from content_render import render_slides, web_photos
 from content_script import caption, claude_writer, write_text
+from content_sounds import claude_researcher, sound_note, weekly_sounds
 from model_team import load_decisions, latest_events
 
 DATA = Path("data/content")
 POSTED = DATA / "posted.json"
+SOUNDS = DATA / "sounds.json"       # this week's TikTok sound picks, one entry per week (content_sounds.py)
 CONFIG = DATA / "config.json"
 QUEUE = DATA / "queue"
 OUT = Path("content_out")
@@ -115,13 +118,15 @@ def build(slot: str, gw: int, tbl, decisions: dict, config: dict) -> cp.PostSpec
     raise ValueError(slot)
 
 
-def make(spec: cp.PostSpec, text: dict) -> dict[str, list[Path]]:
+def make(spec: cp.PostSpec, text: dict, decision: dict | None = None) -> dict[str, list[Path]]:
     """Slides for both platforms, with player photos (cached in content_out/photos).
+    The AI's-team post (given its `decision`) adds the website's pitch as slide 2.
     Slides, not video, on purpose: photo-mode slideshows are what FPL accounts post, and
     content_render.render_video is there for a post that ever needs motion."""
     folder = OUT / spec.post_id
     photos = web_photos(OUT / "photos")
-    return {p: render_slides(spec, text, folder, p, photos) for p in ("tiktok", "instagram")}
+    pitch = ai_team_pitch(decision) if decision else None
+    return {p: render_slides(spec, text, folder, p, photos, pitch) for p in ("tiktok", "instagram")}
 
 
 def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
@@ -135,8 +140,10 @@ def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> Non
     elif not ig:
         print("  instagram: IG_TOKEN / IG_USER_ID not set, skipped")
     if "tiktok" not in done:
+        sounds = weekly_sounds(SOUNDS, datetime.now(timezone.utc).date(), claude_researcher())
         note = (f"TikTok post: {spec.title}\nSave the {len(slides['tiktok'])} photos, open TikTok → + → "
-                f"photos, pick them in order, add a trending sound, paste the caption below, post.")
+                f"photos, pick them in order, add a sound, paste the caption below, post.\n\n"
+                + sound_note(sounds, spec.slot))
         if pub.send_telegram(slides["tiktok"], caption(spec, text, "tiktok"), note):
             record(POSTED, spec.post_id, "tiktok", "sent to phone")
             print(f"  tiktok: sent {spec.post_id} to Telegram")
@@ -177,7 +184,7 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
                 record(POSTED, f"gw{gw}-{s}", "skipped", "no data")
             continue
         text = write_text(spec, writer)
-        slides = make(spec, text)
+        slides = make(spec, text, decisions.get(gw) if spec.slot == "ai_team" else None)
         made.append(spec.post_id)
         print(f"{spec.post_id}: {spec.title} | hook: {text['hook']}")
         if dry_run:
@@ -201,7 +208,8 @@ def approve(post_id: str) -> None:
     path = QUEUE / f"{post_id}.json"
     saved = json.loads(path.read_text())
     spec, text = cp.PostSpec.from_dict(saved["spec"]), saved["text"]
-    publish(spec, text, make(spec, text))
+    decision = load_decisions().get(spec.gw) if spec.slot == "ai_team" else None
+    publish(spec, text, make(spec, text, decision))
     path.unlink()
 
 

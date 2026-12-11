@@ -278,7 +278,17 @@ def pitch(starters, bench, captain, info: pd.DataFrame, sub: dict | None = None,
           title: str = "", subtitle: str = "", key: str = "pitch", predicted: float | None = None,
           scored: float | None = None) -> int | None:
     """The XI by position rows, then the bench in the order given."""
-    sub, new, outlook = sub or {}, new or set(), player_outlook()
+    return _mount(pitch_html(starters, bench, captain, info, sub, new, title, subtitle, predicted, scored,
+                             outlook=player_outlook()), key)
+
+
+def pitch_html(starters, bench, captain, info: pd.DataFrame, sub: dict | None = None, new: set | None = None,
+               title: str = "", subtitle: str = "", predicted: float | None = None, scored: float | None = None,
+               outlook: dict | None = None, notes: bool = True) -> str:
+    """The pitch as HTML (style: CSS). The website mounts it; the content agent
+    screenshots it for the AI's-team post (src/content_pitch.py), without the
+    notes under it (the xP legend and the hover hint)."""
+    sub, new, outlook = sub or {}, new or set(), outlook or {}
     pos = info["position"]
     rows = "".join(
         f'<div class="fpl-row{" top" if k == 0 else ""}">'
@@ -291,13 +301,12 @@ def pitch(starters, bench, captain, info: pd.DataFrame, sub: dict | None = None,
         head = (f'<div class="fpl-head"><div><h3>{escape(title)}</h3>'
                 + (f"<p>{escape(subtitle)}</p>" if subtitle else "") + f"</div>{board}</div>")
     shows_xp = any((v := value_of(x)) and v[1] == "xP" for x in sub.values())
-    html = (f'<div class="fpl-wrap">{head}<div class="fpl-pitch">{LINES}{rows}</div>'
+    return (f'<div class="fpl-wrap">{head}<div class="fpl-pitch">{LINES}{rows}</div>'
             + (f'<div class="fpl-bench"><div class="fpl-bench-label">Bench</div>'
                f'<div class="fpl-row">{bench_html}</div></div>' if bench else "")
-            + (LEGEND if shows_xp else "")
-            + '<p class="fpl-hint">Hover over a player to see his next six gameweeks. Click or tap him for '
-              'the full breakdown.</p></div>')
-    return _mount(html, key)
+            + (LEGEND if shows_xp and notes else "")
+            + ('<p class="fpl-hint">Hover over a player to see his next six gameweeks. Click or tap him for '
+               'the full breakdown.</p>' if notes else "") + "</div>")
 
 
 def strip(codes, info: pd.DataFrame, sub: dict, captain=None, key: str = "strip") -> int | None:

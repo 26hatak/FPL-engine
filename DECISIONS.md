@@ -2,6 +2,22 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-11 (content): the AI's whole team, its pitch, and weekly sound picks
+
+**Why:** the owner saw that the AI's-team post had only 6 slides. On a wildcard (GW15) it showed the 3 highest-predicted starters + the captain, so a "team" post didn't show the team. They asked for all 11 players plus a picture of the team in formation "like the website's wildcard pitch", and for trending TikTok sounds to become part of the weekly cycle.
+
+**What changed:**
+- `content_posts.ai_team`: every starter, in team-sheet order (GK, DEF, MID, FWD), each with this GW's xP. A transfer in says who he replaced and the gain over 6 GWs; a buy who starts on the bench comes after the XI. Each row has a `rank` (captain, then transfers, then xP).
+- **Pitch slide (slide 2):** `src/content_pitch.py` builds the website's own pitch HTML (`app/pitch.py`, split into `pitch_html` + mount) on a standalone page with the site's fonts embedded, and a headless Chromium (Playwright) screenshots it. Snipping the code instead of the hosted site: no dependence on Streamlit Cloud being awake, and no second drawing that drifts from the site. If the browser is missing or anything fails, the post goes out without that slide.
+- **Platform limits:** TikTok gets cover + pitch + 11 + end = 14. An Instagram carousel posted through the Graph API holds at most 10, so `content_render.rows_for` keeps the highest-`rank` rows (captain, transfers, best xP), still in team-sheet order: cover + pitch + 7 + end. Telegram albums hold 2–10 photos; `send_telegram` used to cut at 10 silently, now it sends albums of 10 in order (a single leftover as one photo).
+- **Weekly sound picks:** `src/content_sounds.py`. Once per ISO week, Claude (Opus 5.5 with the `web_search_20260209` tool) searches for sounds trending on TikTok, weighted toward football/FPL videos, and returns 3 picks as JSON, each with the URL of the page that shows it trending. Picks without an https source are dropped, so a sound from memory never gets through. The picks go into the Telegram note under each TikTok post, the ones that suit that slot first, plus a link to TikTok's trending-music page. `data/content/sounds.json` keeps every week's picks (committed by the job), so later we can compare views by sound.
+
+**Why search, not scrape:** TikTok has no public API for trending sounds, and chart sites (Creative Center, Tokchart) change their pages and may forbid scraping. A web search reads them like a person and can judge what suits football slideshows; it costs a few cents a week. Without `ANTHROPIC_API_KEY` the note just links the trending list.
+
+**Research on the day (2026-12-10, by hand):** chart tops were Christmas songs ("Christmas" by Axby, Mariah Carey, Brenda Lee), "Gonna Make You Sweat" led one creator-usage sample, and "Skepta edits" were the newest football-TikTok trend. A Business TikTok account can only use the Commercial Music Library, so some chart songs won't appear there.
+
+**Tests:** `tests/test_content.py` 43 → 53 (whole XI on a wildcard, bench buy after the XI, 13/10 slides per platform, 14/10 with the pitch, the pitch page is the website's HTML, albums of 10, the sound note), new `tests/test_content_sounds.py` (9: parsing, dropping unsourced picks, once per week, no key or a failed search). Suite 206 → 223.
+
 ## 2026-12-10 (slide style): football-edit slides with player photos
 
 **Why:** the owner's verdict on the first slides: "so AI-coded". It was the same flat navy card every time, with a pill label and a grey box: nothing on the screen said football.

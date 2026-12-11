@@ -27,7 +27,7 @@ If Telegram pings you with "FPL Engine is connected", you're done.
 2. Bio: `An AI plays FPL in public 🤖 Free transfer plan for your team: fplengine.streamlit.app`. A clickable bio link needs 1,000 followers on a personal account, so the address is written out until then.
 3. Nothing else: no developer app needed while posts go through your phone.
 
-**Posting one** (when Telegram pings you): save the photos → TikTok **+** → **Photos** → select them in order → pick a trending sound → paste the caption from the next Telegram message → in **More options**, turn on the AI-generated label if TikTok asks → **Post**.
+**Posting one** (when Telegram pings you): save the photos → TikTok **+** → **Photos** → select them in order → pick a sound (the note above the caption lists this week's picks, from `data/content/sounds.json`) → paste the caption from the next Telegram message → in **More options**, turn on the AI-generated label if TikTok asks → **Post**.
 
 ## 3. Instagram (15–20 min, the fiddly one)
 

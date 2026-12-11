@@ -87,7 +87,7 @@ def upload_media(paths: list[Path], tag: str = MEDIA_TAG) -> list[str]:
 def send_telegram(paths: list[Path], caption: str, note: str = "") -> bool:
     """The TikTok post, then the caption as its own message (easy to copy).
     One .mp4 goes as a file (sendDocument: Telegram re-compresses anything sent as a
-    video); slides go as one album. False when the bot isn't set up."""
+    video); slides go as albums of up to 10. False when the bot isn't set up."""
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not (token and chat):
         return False
@@ -97,15 +97,23 @@ def send_telegram(paths: list[Path], caption: str, note: str = "") -> bool:
             requests.post(f"{api}/sendDocument", data={"chat_id": chat}, files={"document": f},
                           timeout=300).raise_for_status()
     else:
-        media = [{"type": "photo", "media": f"attach://p{k}"} for k in range(len(paths))]
-        files = {f"p{k}": open(p, "rb") for k, p in enumerate(paths)}
-        try:
-            r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media[:10])},
-                              files=files, timeout=120)
-            r.raise_for_status()
-        finally:
-            for f in files.values():
-                f.close()
+        # An album holds 2-10 photos, so longer posts go as several albums, in order;
+        # a single photo left over goes on its own.
+        for start in range(0, len(paths), 10):
+            chunk = paths[start:start + 10]
+            files = {f"p{k}": open(p, "rb") for k, p in enumerate(chunk)}
+            try:
+                if len(chunk) == 1:
+                    r = requests.post(f"{api}/sendPhoto", data={"chat_id": chat},
+                                      files={"photo": files["p0"]}, timeout=120)
+                else:
+                    media = [{"type": "photo", "media": f"attach://p{k}"} for k in range(len(chunk))]
+                    r = requests.post(f"{api}/sendMediaGroup", data={"chat_id": chat, "media": json.dumps(media)},
+                                      files=files, timeout=120)
+                r.raise_for_status()
+            finally:
+                for f in files.values():
+                    f.close()
     for text in filter(None, [note, caption]):
         requests.post(f"{api}/sendMessage", data={"chat_id": chat, "text": text}, timeout=60).raise_for_status()
     return True

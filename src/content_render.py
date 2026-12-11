@@ -31,7 +31,7 @@ import random
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -95,9 +95,6 @@ def value_label(spec: PostSpec, i: int) -> str:
         return f"NEXT {HORIZON} GWS"
     if spec.slot == "captain":
         return f"GW{spec.gw}"
-    if spec.slot == "ai_team":
-        last = i == len(spec.rows) - 1
-        return f"GW{spec.gw}" if last or spec.extra.get("wildcard") else f"GAIN · NEXT {HORIZON} GWS"
     return f"GW{spec.gw}"
 
 
@@ -428,7 +425,8 @@ def name_sprite(name: str, L: Layout, max_size: int, at: float, y: int) -> tuple
     return Sprite(img, L.left - 6, y, at, "slam"), img.height
 
 
-def row_slide(spec: PostSpec, i: int, L: Layout, pages: int, photos: PhotoLoader | None) -> Slide:
+def row_slide(spec: PostSpec, i: int, L: Layout, pages: int, photos: PhotoLoader | None,
+              first_page: int = 2) -> Slide:
     row: Row = spec.rows[i]
     accent = SLOT_ACCENT[spec.slot]
     colour = CLUB_COLOURS.get(row.club, DEFAULT_COLOUR)
@@ -493,7 +491,7 @@ def row_slide(spec: PostSpec, i: int, L: Layout, pages: int, photos: PhotoLoader
         while len(lines) > 1 and len(lines) * int(f.size * 1.3) > L.bottom - detail_top:
             lines = lines[:-1]
         sprites.append(Sprite(block_img(lines, f, WHITE), L.left, detail_top, 0.85, "fade"))
-    sprites.append(footer(L, i + 2, pages))
+    sprites.append(footer(L, i + first_page, pages))
     return Slide(bg, sprites, 2.0, shakes=[0.15 + ENTER["slam"]])
 
 
@@ -560,21 +558,57 @@ def end_slide(L: Layout, pages: int) -> Slide:
     return Slide(bg, sprites, 2.2, shakes=[0.33])
 
 
-def build(spec: PostSpec, text: dict, platform: str, photos: PhotoLoader | None, video: bool = False) -> list[Slide]:
+MAX_SLIDES = {"instagram": 10}  # a carousel posted through the Graph API holds at most 10; TikTok takes 35
+
+
+def rows_for(spec: PostSpec, platform: str, other_slides: int = 2) -> list[Row]:
+    """The rows that fit the platform beside `other_slides` (cover, end...): all of
+    them, or the highest-`rank` ones, still in the post's own order."""
+    room = MAX_SLIDES.get(platform, 35) - other_slides
+    if len(spec.rows) <= room:
+        return list(spec.rows)
+    keep = sorted(range(len(spec.rows)), key=lambda k: -spec.rows[k].rank)[:room]
+    return [spec.rows[k] for k in sorted(keep)]
+
+
+def pitch_slide(spec: PostSpec, pitch: Image.Image, L: Layout, pages: int) -> Slide:
+    """The whole team in its formation: the website's pitch (src/content_pitch.py)
+    on a light card, as big as the safe area allows."""
+    bg = background((L.w, L.h), DEFAULT_COLOUR, f"{spec.post_id}-pitch", "")
+    label = tape(f"THE AI'S TEAM · GW{spec.gw}", SLOT_ACCENT[spec.slot], 44 if L.tall else 38)
+    top = L.top + label.height + 30
+    pad, max_w, max_h = 18, L.w - 2 * 40, L.bottom - top
+    s = min((max_w - 2 * pad) / pitch.width, (max_h - 2 * pad) / pitch.height)
+    shot = pitch.resize((int(pitch.width * s), int(pitch.height * s)), Image.LANCZOS)
+    card = Image.new("RGBA", (shot.width + 2 * pad, shot.height + 2 * pad), (0, 0, 0, 0))
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, card.width - 1, card.height - 1], 28, fill=rgb("#F5F7F6"))
+    card.alpha_composite(shot, (pad, pad))
+    card = shadowed(card, (0, 14), 150, blur=18)
+    return Slide(bg, [Sprite(label, L.left - 10, L.top, 0.05, "slide"),
+                      Sprite(card, (L.w - card.width) // 2, top, 0.2, "rise"),
+                      footer(L, 2, pages)], 2.6)
+
+
+def build(spec: PostSpec, text: dict, platform: str, photos: PhotoLoader | None, video: bool = False,
+          pitch: Image.Image | None = None) -> list[Slide]:
+    """Cover, the pitch (if given), one slide per row that fits the platform, end."""
     L = Layout(platform)
-    pages = len(spec.rows) + 2
+    extra = 1 if pitch is not None else 0
+    spec = replace(spec, rows=rows_for(spec, platform, 2 + extra))
+    pages = len(spec.rows) + 2 + extra
     return ([cover_slide(spec, text, L, pages, photos, video)]
-            + [row_slide(spec, i, L, pages, photos) for i in range(len(spec.rows))]
+            + ([pitch_slide(spec, pitch, L, pages)] if pitch is not None else [])
+            + [row_slide(spec, i, L, pages, photos, 2 + extra) for i in range(len(spec.rows))]
             + [end_slide(L, pages)])
 
 
 def render_slides(spec: PostSpec, text: dict, out_dir: Path, platform: str,
-                  photos: PhotoLoader | None = None) -> list[Path]:
-    """Cover + one per row + end, as numbered JPEGs in out_dir."""
+                  photos: PhotoLoader | None = None, pitch: Image.Image | None = None) -> list[Path]:
+    """Cover (+ pitch) + one per row + end, as numbered JPEGs in out_dir."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    for k, slide in enumerate(build(spec, text, platform, photos)):
+    for k, slide in enumerate(build(spec, text, platform, photos, pitch=pitch)):
         path = out_dir / f"{spec.post_id}-{platform}-{k + 1:02d}.jpg"
         draw(slide, slide.seconds, still=True).save(path, "JPEG", quality=92)
         paths.append(path)
