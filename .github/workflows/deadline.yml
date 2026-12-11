@@ -1,0 +1,38 @@
+name: fpl-deadline
+
+# The model team's final decision, 1-4 h before each gameweek deadline, with the
+# latest team news. Most runs stop after a few seconds: no deadline is near.
+# A separate workflow on purpose: the content agent runs after every successful
+# "fpl-snapshot" run, so an hourly check inside that one would start it hourly.
+on:
+  schedule:
+    - cron: "47 * * * *"   # hourly; GitHub often starts these late, which --wait allows for
+  workflow_dispatch:         # run the check by hand (still only acts near a deadline)
+
+permissions:
+  contents: write            # passed on to the data job, which commits the decision
+
+concurrency:                 # one check at a time: while one waits for the window, the next queues
+  group: fpl-deadline
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330     # up to 5 h of waiting
+    permissions:
+      contents: read
+    outputs:
+      due: ${{ steps.check.outputs.due }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: src/deadline_gate.py      # one standard-library script, nothing to install
+          sparse-checkout-cone-mode: false
+      - id: check
+        run: python3 src/deadline_gate.py --wait >> "$GITHUB_OUTPUT"
+
+  final:
+    needs: gate
+    if: needs.gate.outputs.due == 'true'
+    uses: ./.github/workflows/snapshot.yml   # snapshot -> rebuild -> tests -> final decision -> publish
