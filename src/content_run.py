@@ -13,7 +13,12 @@ TikTok (docs/social/research.md):
     avoid     popular players to avoid   ~3 days before
     targets   transfer targets           ~2 days before
     captain   best captain               ~1 day before
-    ai_team   the AI's moves             as soon as the model team has decided
+    ai_team   the AI's moves             once the model team's decision is final
+
+The AI's-team post waits for the final decision, 1-4 h before the deadline
+(after FPL's team news), so the post shows the team that actually plays. The
+early pick (up to 48 h before) is posted only as a fallback, when the final
+run failed (--early-ai-team, set by .github/workflows/deadline.yml).
 
 data/content/posted.json remembers what went where, so a re-run never posts
 twice, and a run that dies half way resumes where it stopped.
@@ -50,6 +55,14 @@ PRIORITY = ["ai_team", "captain", "targets", "avoid", "results"]
 MAX_PER_RUN = 2
 FPL = "https://fantasy.premierleague.com/api"
 HEADERS = {"User-Agent": "fpl-engine (+https://github.com/26hatak/FPL-engine)"}
+
+
+def ai_team_ready(decision: dict | None, early_ok: bool = False) -> bool:
+    """The AI's-team post needs a decision that won't change any more. Decisions
+    without a stage predate the two-stage process and count as final."""
+    if decision is None:
+        return False
+    return decision.get("stage", "final") == "final" or early_ok
 
 
 def due_slots(now: datetime, deadline: datetime, gw: int, posted: set[str],
@@ -156,7 +169,8 @@ def needs_approval(spec: cp.PostSpec, config: dict, today: date) -> bool:
     return spec.names_creator and bool(until) and today <= date.fromisoformat(until)
 
 
-def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = None) -> list[str]:
+def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = None,
+        early_ai_team: bool = False) -> list[str]:
     now = now or datetime.now(timezone.utc)
     config = load_json(CONFIG, {})
     posted = set(load_json(POSTED, {}))
@@ -168,7 +182,8 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
     decisions = load_decisions()
     prev = events[events["gw"] == gw - 1]
     prev_finished = bool(len(prev)) and bool(prev.iloc[0]["finished"])
-    slots = [slot] if slot else due_slots(now, deadline, gw, posted, gw in decisions, prev_finished)
+    ready = ai_team_ready(decisions.get(gw), early_ok=early_ai_team)
+    slots = [slot] if slot else due_slots(now, deadline, gw, posted, ready, prev_finished)
     if not slots:
         print(f"GW{gw}: nothing due ({(deadline - now).total_seconds() / 86400:.1f} days to the deadline)")
         return []
@@ -218,11 +233,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--dry-run", action="store_true", help="make the slides, post nothing")
     ap.add_argument("--slot", choices=PRIORITY, help="make this slot now, whatever the day")
     ap.add_argument("--approve", metavar="POST_ID", help="publish a post that waited for approval")
+    ap.add_argument("--early-ai-team", action="store_true",
+                    help="post the AI's team from the early pick (fallback when the final run failed)")
     args = ap.parse_args(argv)
     if args.approve:
         approve(args.approve)
     else:
-        run(dry_run=args.dry_run, slot=args.slot)
+        run(dry_run=args.dry_run, slot=args.slot, early_ai_team=args.early_ai_team)
 
 
 if __name__ == "__main__":

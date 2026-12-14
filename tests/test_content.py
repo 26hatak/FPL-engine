@@ -429,6 +429,14 @@ def test_squeezed_week_skips_stale_slots_and_caps_at_two():
     assert due == ["ai_team", "captain"]
 
 
+def test_ai_team_post_waits_for_the_final_decision():
+    assert not run.ai_team_ready(None)
+    assert not run.ai_team_ready({"stage": "early"})                  # the 48 h pick may still change
+    assert run.ai_team_ready({"stage": "early"}, early_ok=True)        # fallback: the final run failed
+    assert run.ai_team_ready({"stage": "final"})
+    assert run.ai_team_ready({"gw": 15})                              # older decisions count as final
+
+
 def test_nothing_after_the_deadline():
     assert run.due_slots(at(19, 14), DEADLINE, 16, set(), True, True) == []
 

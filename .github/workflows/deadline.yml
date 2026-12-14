@@ -36,3 +36,16 @@ jobs:
     needs: gate
     if: needs.gate.outputs.due == 'true'
     uses: ./.github/workflows/snapshot.yml   # snapshot -> rebuild -> tests -> final decision -> publish
+
+  # The AI's-team post goes out after the final decision. If the final run failed,
+  # it posts the early pick instead, so the week still gets its post.
+  content:
+    needs: [gate, final]
+    if: ${{ always() && needs.gate.outputs.due == 'true' }}
+    permissions:
+      contents: write          # commit data/content/posted.json, upload images to a release
+      issues: write            # approval issues
+    uses: ./.github/workflows/content.yml
+    with:
+      early_ai_team: ${{ needs.final.result != 'success' }}
+    secrets: inherit           # Instagram, Telegram and Anthropic keys

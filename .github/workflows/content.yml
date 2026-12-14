@@ -1,7 +1,8 @@
 name: content
 
 # The content agent (src/content_run.py): after each successful daily data run,
-# and every 3 hours on its own, make whatever social post is due and send it out.
+# every 3 hours on its own, and after the model team's final pre-deadline run
+# (deadline.yml calls this), make whatever social post is due and send it out.
 # The 3-hourly run is there because GitHub starts the "daily" data job 12-17 h late
 # and sometimes not at all (Dec 10), while each post has only a one-day window.
 # posted.json stops anything going out twice. Separate from the data job
@@ -22,16 +23,23 @@ on:
         description: "Make the slides only, post nothing"
         type: boolean
         default: false
+  workflow_call:               # deadline.yml, right after the final decision
+    inputs:
+      early_ai_team:
+        description: "The final run failed: post the AI's team from the early pick"
+        type: boolean
+        default: false
 
 permissions:
   contents: write              # commit data/content/posted.json, upload images to a release
   issues: write                # approval issues
 
-concurrency: content           # never two runs posting at once
-
 jobs:
   post:
+    # After a data run only if it succeeded. Called from deadline.yml, event_name is
+    # that workflow's own event (schedule or workflow_dispatch), so this is true.
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    concurrency: content       # never two runs posting at once (job level so it also works when called)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,6 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SLOT: ${{ inputs.slot }}
           DRY_RUN: ${{ inputs.dry_run }}
+          EARLY_AI_TEAM: ${{ inputs.early_ai_team }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -59,6 +68,7 @@ jobs:
           args=()
           [ -n "$SLOT" ] && args+=(--slot "$SLOT")
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          [ "$EARLY_AI_TEAM" = "true" ] && args+=(--early-ai-team)
           python src/content_run.py "${args[@]}"
       - name: Keep the slides from this run
         uses: actions/upload-artifact@v4
