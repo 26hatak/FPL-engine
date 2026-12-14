@@ -108,6 +108,13 @@ def test_planning_ahead_never_loses_to_a_fixed_squad():
     assert ahead.free_transfers[xp.columns[1]] == 1          # normal rules from the week after
 
 
+def _first_xp_gw() -> int:
+    """The gameweek the real xp table starts at. It moves on every week, so the
+    tests below use it instead of a fixed number (a fixed GW15 broke once GW15 had passed)."""
+    import pandas as pd
+    return int(pd.read_parquet("data/processed/xp_components.parquet", columns=["gw"])["gw"].min())
+
+
 def _fake_snapshot(raw_daily: Path, deadlines: dict[int, datetime]) -> None:
     import gzip
     import json
@@ -127,7 +134,8 @@ def test_redecide_only_rewrites_the_next_gameweek_and_says_why(tmp_path):
     from model_team import decide
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
     raw, mdir = tmp_path / "daily", tmp_path / "model_team"
-    _fake_snapshot(raw, {15: now + timedelta(hours=30), 16: now + timedelta(days=7)})
+    gw = _first_xp_gw()
+    _fake_snapshot(raw, {gw: now + timedelta(hours=30), gw + 1: now + timedelta(days=7)})
     path = decide(now=now, model_dir=mdir, raw_daily=raw)
     first = json.loads(path.read_text())
     assert decide(now=now + timedelta(hours=1), model_dir=mdir, raw_daily=raw) is None     # never overwrites
@@ -135,7 +143,7 @@ def test_redecide_only_rewrites_the_next_gameweek_and_says_why(tmp_path):
     assert again == path
     revised = json.loads(path.read_text())["revised"]
     assert revised == {"first_decided_at": first["decided_at"], "reason": "new optimizer"}
-    # After GW15's deadline the next gameweek is GW16, so GW15 can't be touched any more.
+    # After this gameweek's deadline the next one is due, so this one can't be touched any more.
     later = now + timedelta(hours=31)
     assert decide(now=later, model_dir=mdir, raw_daily=raw, redecide="x") != path
 
@@ -148,7 +156,8 @@ def test_early_pick_then_one_final_decision_with_team_news(tmp_path):
     from model_team import decide
     deadline = datetime(2026, 12, 12, 13, 30, tzinfo=timezone.utc)
     raw, mdir = tmp_path / "daily", tmp_path / "model_team"
-    _fake_snapshot(raw, {15: deadline, 16: deadline + timedelta(days=7)})
+    gw = _first_xp_gw()
+    _fake_snapshot(raw, {gw: deadline, gw + 1: deadline + timedelta(days=7)})
     path = decide(now=deadline - timedelta(hours=30), model_dir=mdir, raw_daily=raw)
     assert json.loads(path.read_text())["stage"] == "early"
     assert decide(now=deadline - timedelta(hours=10), model_dir=mdir, raw_daily=raw) is None
