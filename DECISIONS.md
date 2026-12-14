@@ -77,6 +77,14 @@ What was tried, why, and what happened, with real numbers. Newest first.
 
 **Tests:** `tests/test_content.py` (26): six-week sums, blank-GW labels, avoid/targets/captain/AI-team/results picks on hand-checkable data, every shown value in `spec.numbers`, the checker rejecting invented numbers and names, writer fallbacks (bad JSON, API error), slide sizes, the weekly calendar, Instagram create → poll → publish order (mocked), per-platform records. Not yet run against the real Instagram, Telegram or Claude APIs (no accounts yet).
 
+## 2026-12-14: the AI's-team post waits for the final decision
+
+**Why:** the post went out as soon as a decision existed, i.e. from the early pick up to 48 h before the deadline. With the final decision (1–4 h before, after team news) it could show a different team from the one that plays.
+
+**What:** `content_run.ai_team_ready` lets the post through only for a final decision (decisions without a stage, like GW15, count as final). `deadline.yml` now calls `content.yml` right after its final run. If the final run failed, it passes `early_ai_team`, and the early pick is posted instead so the week still gets its post. The daily content run no longer posts early picks.
+
+**Trade-offs:** the post now goes out about 3 h before the deadline instead of one or two days before, so fewer people see it before they set their teams. If GitHub skips every check in the window, there is no AI's-team post that week; the decision itself still stands. The other daily posts are unchanged.
+
 ## 2026-12-10: the model team decides with the latest team news
 
 **Why:** knowing who plays is the biggest lever we have measured (2026-11-24: a minutes oracle lifts Spearman 0.720 → 0.903). The daily job ran at 07:17 UTC and the model team decided in the first run within 48 h of the deadline, so for a Saturday 13:30 deadline it decided on Friday morning, before most press conferences. FPL already turns press-conference news into structured fields (status, chance_of_playing_next_round, news) within hours; the problem was timing, not the source.
