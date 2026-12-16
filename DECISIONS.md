@@ -9,6 +9,7 @@ What was tried, why, and what happened, with real numbers. Newest first.
 - **Errors say why:** the log shows Instagram's message, code and subcode.
 - **Independent platforms:** one failing doesn't stop the other. The failed one is recorded under `failed` in `posted.json`, so the post stays due and the next run sends only what's missing. The run still goes red, so GitHub emails.
 - **No double posts:** retries make duplicates possible, so (1) `posted.json` is committed even when the run fails, and (2) if the publish call errors, the container's status is checked first: `PUBLISHED` means it went live.
+- **Results numbering (Dec 16):** GW15's results go out before GW16's deadline and are saved as `gw15-results`, but the calendar looked for `gw16-results`, so the slides were remade on every run (no double posts; it would have opened an approval issue per run once creators are added). One function, `content_run.post_id`, now names posts for both; the old calendar test had the wrong name in it too. "No data" also no longer cancels the results post: the snapshot says a gameweek is finished a few minutes before its score is published, and a 3-hourly run can land in between.
 - **Why not retry inside one run:** a refused token or a blocked account doesn't fix itself in seconds. The 3-hourly schedule already is the retry.
 
 ## 2026-12-11 (content): the AI's whole team, its pitch, and weekly sound picks
