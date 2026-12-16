@@ -10,18 +10,16 @@
   "tiktok": "sent to phone"
  },
  "gw15-results": {
-  "at": "2026-12-16T06:38:13+00:00",
-  "failed": [
-   "instagram"
-  ],
+  "at": "2026-12-16T06:49:50+00:00",
+  "failed": [],
+  "instagram": "17927871441221982",
   "skipped": "no data",
   "tiktok": "sent to phone"
  },
  "gw16-avoid": {
-  "at": "2026-12-16T06:38:09+00:00",
-  "failed": [
-   "instagram"
-  ],
+  "at": "2026-12-16T06:49:07+00:00",
+  "failed": [],
+  "instagram": "17923193169470686",
   "tiktok": "sent to phone"
  }
 }
