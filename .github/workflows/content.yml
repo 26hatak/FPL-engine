@@ -1,12 +1,17 @@
 name: content
 
 # The content agent (src/content_run.py): after each successful daily data run,
-# make whatever social post is due and send it out. Separate from the data job
+# and every 3 hours on its own, make whatever social post is due and send it out.
+# The 3-hourly run is there because GitHub starts the "daily" data job 12-17 h late
+# and sometimes not at all (Dec 10), while each post has only a one-day window.
+# posted.json stops anything going out twice. Separate from the data job
 # on purpose: a social-media API being down must never make the data job red.
 on:
   workflow_run:
     workflows: ["fpl-snapshot"]
     types: [completed]
+  schedule:
+    - cron: "23 */3 * * *"     # every 3 hours; reads the published tables, so it needs no data run
   workflow_dispatch:           # "Run workflow" button: make one slot now, or test without posting
     inputs:
       slot:
@@ -26,7 +31,7 @@ concurrency: content           # never two runs posting at once
 
 jobs:
   post:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
