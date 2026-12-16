@@ -71,6 +71,7 @@ jobs:
           [ "$EARLY_AI_TEAM" = "true" ] && args+=(--early-ai-team)
           python src/content_run.py "${args[@]}"
       - name: Keep the slides from this run
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: slides
@@ -78,6 +79,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Commit what was posted
+        if: always()          # also after a failure: forgetting what went out would post it twice
         run: |
           git config user.name "content-bot"
           git config user.email "actions@users.noreply.github.com"

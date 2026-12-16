@@ -26,6 +26,19 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "26hatak/FPL-engine")
 MEDIA_TAG = "content-media"
 
 
+def graph_json(r) -> dict:
+    """The reply, or an error saying why Instagram refused. The reason is only in the
+    reply's body: raise_for_status() would report just "400 Bad Request"."""
+    if r.ok:
+        return r.json()
+    try:
+        e = r.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError(f"Instagram {r.status_code} with no explanation") from None
+    raise RuntimeError(f"Instagram {r.status_code}: {e.get('message')} (code {e.get('code')}, "
+                       f"subcode {e.get('error_subcode')}) {e.get('error_user_msg') or ''}".rstrip())
+
+
 class Instagram:
     """create container(s) -> wait until Instagram has fetched the media -> publish."""
 
@@ -38,16 +51,17 @@ class Instagram:
         return cls(token, user) if token and user else None
 
     def _post(self, path: str, data: dict) -> dict:
-        r = requests.post(f"{self.graph}/{path}", data={**data, "access_token": self.token}, timeout=60)
-        r.raise_for_status()
-        return r.json()
+        return graph_json(requests.post(f"{self.graph}/{path}", data={**data, "access_token": self.token},
+                                        timeout=60))
+
+    def _status(self, container: str) -> str | None:
+        return graph_json(requests.get(f"{self.graph}/{container}",
+                                       params={"fields": "status_code", "access_token": self.token},
+                                       timeout=60)).get("status_code")
 
     def _wait(self, container: str, tries: int = 60) -> None:
         for _ in range(tries):
-            r = requests.get(f"{self.graph}/{container}",
-                             params={"fields": "status_code", "access_token": self.token}, timeout=60)
-            r.raise_for_status()
-            status = r.json().get("status_code")
+            status = self._status(container)
             if status == "FINISHED":
                 return
             if status in ("ERROR", "EXPIRED"):
@@ -57,7 +71,14 @@ class Instagram:
 
     def _publish(self, container: str) -> str:
         self._wait(container)
-        return self._post(f"{self.user_id}/media_publish", {"creation_id": container})["id"]
+        try:
+            return self._post(f"{self.user_id}/media_publish", {"creation_id": container})["id"]
+        except Exception:
+            # An error can arrive after the post went live (e.g. a timeout). Ask before
+            # giving up: the next run retries a failure, which would post it twice.
+            if self._status(container) == "PUBLISHED":
+                return container
+            raise
 
     def post_carousel(self, image_urls: list[str], caption: str) -> str:
         children = [self._post(f"{self.user_id}/media", {"image_url": u, "is_carousel_item": "true"})["id"]

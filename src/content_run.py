@@ -101,6 +101,13 @@ def record(path: Path, post_id: str, platform: str, value) -> None:
     path.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
 
 
+def finished_posts(data: dict) -> set[str]:
+    """Posts that need nothing more. One with a failed platform stays due, so the next
+    run retries it (only the missing platform). A post that went through approval is
+    the exception: it's retried by commenting "post" again, not by a new issue."""
+    return {post_id for post_id, entry in data.items() if not entry.get("failed") or "approval" in entry}
+
+
 def creator_points(creators: list[dict], gw: int) -> list[dict]:
     """Each creator's points for gw (after hits) from their public FPL team."""
     out = []
@@ -142,26 +149,44 @@ def make(spec: cp.PostSpec, text: dict, decision: dict | None = None) -> dict[st
     return {p: render_slides(spec, text, folder, p, photos, pitch) for p in ("tiktok", "instagram")}
 
 
-def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
-    """Instagram carousel + TikTok hand-off; each recorded as it succeeds."""
-    done = load_json(POSTED, {}).get(spec.post_id, {})
+def to_instagram(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
     ig = pub.Instagram.from_env()
-    if ig and "instagram" not in done:
+    if ig:
         urls = pub.upload_media(slides["instagram"])
         record(POSTED, spec.post_id, "instagram", ig.post_carousel(urls, caption(spec, text, "instagram")))
         print(f"  instagram: posted {spec.post_id}")
-    elif not ig:
+    else:
         print("  instagram: IG_TOKEN / IG_USER_ID not set, skipped")
-    if "tiktok" not in done:
-        sounds = weekly_sounds(SOUNDS, datetime.now(timezone.utc).date(), claude_researcher())
-        note = (f"TikTok post: {spec.title}\nSave the {len(slides['tiktok'])} photos, open TikTok → + → "
-                f"photos, pick them in order, add a sound, paste the caption below, post.\n\n"
-                + sound_note(sounds, spec.slot))
-        if pub.send_telegram(slides["tiktok"], caption(spec, text, "tiktok"), note):
-            record(POSTED, spec.post_id, "tiktok", "sent to phone")
-            print(f"  tiktok: sent {spec.post_id} to Telegram")
-        else:
-            print("  tiktok: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set, skipped")
+
+
+def to_tiktok(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> None:
+    sounds = weekly_sounds(SOUNDS, datetime.now(timezone.utc).date(), claude_researcher())
+    note = (f"TikTok post: {spec.title}\nSave the {len(slides['tiktok'])} photos, open TikTok → + → "
+            f"photos, pick them in order, add a sound, paste the caption below, post.\n\n"
+            + sound_note(sounds, spec.slot))
+    if pub.send_telegram(slides["tiktok"], caption(spec, text, "tiktok"), note):
+        record(POSTED, spec.post_id, "tiktok", "sent to phone")
+        print(f"  tiktok: sent {spec.post_id} to Telegram")
+    else:
+        print("  tiktok: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set, skipped")
+
+
+def publish(spec: cp.PostSpec, text: dict, slides: dict[str, list[Path]]) -> list[str]:
+    """Instagram carousel + TikTok hand-off; each recorded as it succeeds, and one being
+    down doesn't stop the other. Returns the platforms that failed."""
+    done = load_json(POSTED, {}).get(spec.post_id, {})
+    failed = []
+    for platform, send in (("instagram", to_instagram), ("tiktok", to_tiktok)):
+        if platform in done:
+            continue
+        try:
+            send(spec, text, slides)
+        except Exception as e:
+            print(f"  {platform}: FAILED, {e}")
+            failed.append(platform)
+    if failed or done.get("failed"):
+        record(POSTED, spec.post_id, "failed", failed)      # [] once a retry has gone through
+    return failed
 
 
 def needs_approval(spec: cp.PostSpec, config: dict, today: date) -> bool:
@@ -173,7 +198,7 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
         early_ai_team: bool = False) -> list[str]:
     now = now or datetime.now(timezone.utc)
     config = load_json(CONFIG, {})
-    posted = set(load_json(POSTED, {}))
+    posted = finished_posts(load_json(POSTED, {}))
     events = latest_events()
     upcoming = events[events["deadline_time"] > now].sort_values("gw")
     if upcoming.empty:
@@ -190,7 +215,7 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
     tbl = cp.player_table(load_table("xp_components"), load_table("players"), load_table("teams"),
                           load_table("prices"))
     writer = claude_writer()
-    made = []
+    made, failures = [], []
     for s in slots:
         spec = build(s, gw, tbl, decisions, config)
         if spec is None:
@@ -214,7 +239,9 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
                                                                             caption(spec, text, "instagram")))
             print("  waiting for approval")
             continue
-        publish(spec, text, slides)
+        failures += [f"{spec.post_id} on {platform}" for platform in publish(spec, text, slides)]
+    if failures:             # a red run, so GitHub emails; the next run retries what's missing
+        raise SystemExit("not posted: " + ", ".join(failures))
     return made
 
 
@@ -224,7 +251,9 @@ def approve(post_id: str) -> None:
     saved = json.loads(path.read_text())
     spec, text = cp.PostSpec.from_dict(saved["spec"]), saved["text"]
     decision = load_decisions().get(spec.gw) if spec.slot == "ai_team" else None
-    publish(spec, text, make(spec, text, decision))
+    failed = publish(spec, text, make(spec, text, decision))
+    if failed:               # keep the queued post, so commenting "post" again retries it
+        raise SystemExit(f"not posted: {post_id} on {', '.join(failed)}")
     path.unlink()
 
 

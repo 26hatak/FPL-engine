@@ -446,6 +446,7 @@ def test_instagram_reel_create_poll_publish(monkeypatch):
     calls = []
 
     class Resp:
+        ok = True
         def __init__(self, data): self.data = data
         def json(self): return self.data
         def raise_for_status(self): pass
@@ -475,6 +476,102 @@ def test_record_marks_each_platform(tmp_path):
     run.record(path, "gw16-avoid", "telegram", True)
     data = json.loads(path.read_text())
     assert data["gw16-avoid"]["instagram"] == "M1" and data["gw16-avoid"]["telegram"] is True
+
+
+def test_instagram_error_says_why_without_the_token(monkeypatch):
+    """Instagram explains a 400 in the reply's body; raise_for_status() threw that away."""
+    import content_publish as pub
+
+    class Resp:
+        ok, status_code = False, 400
+        def json(self): return {"error": {"message": "Session has been invalidated", "code": 190,
+                                          "error_subcode": 460, "error_user_msg": "Log in again"}}
+
+    monkeypatch.setattr(pub.requests, "post", lambda url, data=None, timeout=None: Resp())
+    with pytest.raises(RuntimeError) as e:
+        pub.Instagram(token="SECRET", user_id="U").post_carousel(["https://x/1.jpg"], "cap")
+    for part in ("400", "Session has been invalidated", "190", "460", "Log in again"):
+        assert part in str(e.value)
+    assert "SECRET" not in str(e.value)
+
+
+@pytest.mark.parametrize("state, posted", [("PUBLISHED", True), ("FINISHED", False)])
+def test_publish_that_went_through_despite_an_error_is_not_retried(monkeypatch, state, posted):
+    """If the publish call errors after Instagram published, a retry would post it twice."""
+    import content_publish as pub
+    ig = pub.Instagram(token="T", user_id="U")
+    states = iter(["FINISHED", state])
+    monkeypatch.setattr(ig, "_status", lambda container: next(states))
+
+    def timeout(path, data):
+        raise pub.requests.ConnectionError("timed out")
+
+    monkeypatch.setattr(ig, "_post", timeout)
+    if posted:
+        assert ig._publish("C1") == "C1"
+    else:
+        with pytest.raises(pub.requests.ConnectionError):
+            ig._publish("C1")
+
+
+@pytest.fixture
+def publishing(tmp_path, monkeypatch):
+    """publish() with both platforms faked; `broken` names the ones that fail."""
+    broken, sent = set(), []
+
+    class IG:
+        def post_carousel(self, urls, cap):
+            if "instagram" in broken:
+                raise RuntimeError("Instagram 400: nope")
+            sent.append("instagram")
+            return "M1"
+
+    def telegram(paths, cap, note):
+        if "tiktok" in broken:
+            raise RuntimeError("Telegram down")
+        sent.append("tiktok")
+        return True
+
+    monkeypatch.setattr(run, "POSTED", tmp_path / "posted.json")
+    monkeypatch.setattr(run, "weekly_sounds", lambda *a: None)
+    monkeypatch.setattr(run.pub.Instagram, "from_env", classmethod(lambda cls: IG()))
+    monkeypatch.setattr(run.pub, "upload_media", lambda paths: ["https://x/1.jpg"])
+    monkeypatch.setattr(run.pub, "send_telegram", telegram)
+    return broken, sent
+
+
+@pytest.mark.parametrize("down, up", [("instagram", "tiktok"), ("tiktok", "instagram")])
+def test_one_platform_down_does_not_stop_the_other(publishing, tbl, down, up):
+    """The other platform still gets the post, and the retry sends only what's missing."""
+    broken, sent = publishing
+    spec, text = cp.best_captain(tbl, n=1), {"hook": "h", "body": "b"}
+    slides = {"tiktok": ["a.jpg"], "instagram": ["a.jpg"]}
+    broken.add(down)
+    assert run.publish(spec, text, slides) == [down]
+    assert sent == [up]
+    data = json.loads(run.POSTED.read_text())
+    assert data[spec.post_id]["failed"] == [down]
+    assert run.finished_posts(data) == set()             # still due, so the next run retries it
+    broken.clear()
+    assert run.publish(spec, text, slides) == []
+    assert sent == [up, down]                            # nothing went out twice
+    data = json.loads(run.POSTED.read_text())
+    assert data[spec.post_id]["failed"] == [] and run.finished_posts(data) == {spec.post_id}
+
+
+def test_a_failed_approved_post_is_not_put_up_for_approval_again():
+    """It waits for another "post" comment instead of opening a new issue every 3 hours."""
+    assert run.finished_posts({"gw16-results": {"approval": "https://x", "failed": ["instagram"]},
+                               "gw15-results": {"skipped": "no data"}}) == {"gw16-results", "gw15-results"}
+
+
+@pytest.mark.parametrize("name", ["content.yml", "content-approve.yml"])
+def test_what_was_posted_is_saved_even_when_the_run_fails(name):
+    """Otherwise the next run forgets what already went out and posts it again."""
+    from pathlib import Path
+    text = Path(".github/workflows", name).read_text()
+    step = text.split("- name: Commit what was posted\n")[1]
+    assert step.lstrip().startswith("if: always()")
 
 
 def test_instagram_setup_picks_the_page_with_instagram():

@@ -45,6 +45,7 @@ jobs:
           python src/content_run.py --approve "$post_id"
           gh issue close "$ISSUE" --comment "Posted."
       - name: Commit what was posted
+        if: always()          # also after a failure: forgetting what went out would post it twice
         run: |
           git config user.name "content-bot"
           git config user.email "actions@users.noreply.github.com"

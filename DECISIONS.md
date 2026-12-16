@@ -2,6 +2,15 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-15 (content): run every 3 hours, and survive one platform failing
+
+- **What happened:** GW16's "avoid" post was due on Dec 16 (03:10 UTC). Instagram refused it with a 400, and the crash also stopped the TikTok hand-off. The reason wasn't in the log: `raise_for_status()` reports only "400 Bad Request", and Instagram explains itself in the reply's body.
+- **Schedule:** the content job now also runs every 3 hours. It used to run only after the data job, which GitHub starts 12-20 h late and skipped on Dec 10, while each post has a one-day window. This helps but isn't a guarantee: GitHub started the hourly deadline check only 6 times from Dec 12 to 16, so expect fewer than 8 starts a day. Check the real start times after GW16.
+- **Errors say why:** the log shows Instagram's message, code and subcode.
+- **Independent platforms:** one failing doesn't stop the other. The failed one is recorded under `failed` in `posted.json`, so the post stays due and the next run sends only what's missing. The run still goes red, so GitHub emails.
+- **No double posts:** retries make duplicates possible, so (1) `posted.json` is committed even when the run fails, and (2) if the publish call errors, the container's status is checked first: `PUBLISHED` means it went live.
+- **Why not retry inside one run:** a refused token or a blocked account doesn't fix itself in seconds. The 3-hourly schedule already is the retry.
+
 ## 2026-12-11 (content): the AI's whole team, its pitch, and weekly sound picks
 
 **Why:** the owner saw that the AI's-team post had only 6 slides. On a wildcard (GW15) it showed the 3 highest-predicted starters + the captain, so a "team" post didn't show the team. They asked for all 11 players plus a picture of the team in formation "like the website's wildcard pitch", and for trending TikTok sounds to become part of the weekly cycle.
