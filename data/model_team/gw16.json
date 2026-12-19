@@ -1,6 +1,6 @@
 {
  "gw": 16,
- "decided_at": "2026-12-17T14:22:21+00:00",
+ "decided_at": "2026-12-19T07:32:09+00:00",
  "deadline": "2026-12-19T11:00:00+00:00",
  "wildcard": false,
  "squad": [
@@ -177,6 +177,10 @@
    "gain": 2.08
   }
  ],
- "xp_as_of": "2026-12-17 14:21:00+00:00",
- "stage": "early"
+ "xp_as_of": "2026-12-19 07:30:00+00:00",
+ "revised": {
+  "first_decided_at": "2026-12-17T14:22:21+00:00",
+  "reason": "The final decision, 3 hours before the deadline, with the latest team news. The first one was a fallback in case this run failed."
+ },
+ "stage": "final"
 }
