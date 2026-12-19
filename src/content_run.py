@@ -65,6 +65,12 @@ def ai_team_ready(decision: dict | None, early_ok: bool = False) -> bool:
     return decision.get("stage", "final") == "final" or early_ok
 
 
+def post_id(slot: str, gw: int) -> str:
+    """The name a slot's post is saved under, where gw is the next gameweek. Results
+    look back: they go out before gw's deadline but are about gw - 1 (= PostSpec.post_id)."""
+    return f"gw{gw - 1 if slot == 'results' else gw}-{slot}"
+
+
 def due_slots(now: datetime, deadline: datetime, gw: int, posted: set[str],
               decision_exists: bool, prev_finished: bool) -> list[str]:
     """Slots to post in this run, most urgent first, at most MAX_PER_RUN.
@@ -84,7 +90,7 @@ def due_slots(now: datetime, deadline: datetime, gw: int, posted: set[str],
             due.append(slot)
     if prev_finished and RESULTS_WINDOW[0] < days <= RESULTS_WINDOW[1]:
         due.append("results")
-    due = [s for s in PRIORITY if s in due and f"gw{gw}-{s}" not in posted]
+    due = [s for s in PRIORITY if s in due and post_id(s, gw) not in posted]
     return due[:MAX_PER_RUN]
 
 
@@ -220,8 +226,10 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
         spec = build(s, gw, tbl, decisions, config)
         if spec is None:
             print(f"{s}: nothing to post")
-            if not dry_run and not slot:
-                record(POSTED, f"gw{gw}-{s}", "skipped", "no data")
+            # Not for results: the snapshot says a gameweek is finished a few minutes before
+            # its score is published, so a later run in the window tries again.
+            if not dry_run and not slot and s != "results":
+                record(POSTED, post_id(s, gw), "skipped", "no data")
             continue
         text = write_text(spec, writer)
         slides = make(spec, text, decisions.get(gw) if spec.slot == "ai_team" else None)

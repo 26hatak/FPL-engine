@@ -419,7 +419,7 @@ def test_week_calendar_one_slot_a_day():
     for day in range(14, 20):
         due = run.due_slots(at(day), DEADLINE, 16, posted, decision_exists=day >= 18, prev_finished=day >= 15)
         week[day] = due
-        posted |= {f"gw16-{s}" for s in due}
+        posted |= {run.post_id(s, 16) for s in due}
     assert week == {14: [], 15: ["results"], 16: ["avoid"], 17: ["targets"],
                     18: ["ai_team", "captain"], 19: []}
 
@@ -435,6 +435,36 @@ def test_ai_team_post_waits_for_the_final_decision():
     assert run.ai_team_ready({"stage": "early"}, early_ok=True)        # fallback: the final run failed
     assert run.ai_team_ready({"stage": "final"})
     assert run.ai_team_ready({"gw": 15})                              # older decisions count as final
+
+
+def test_results_is_due_until_the_post_itself_is_recorded():
+    """GW15's results go out before GW16's deadline and are saved as gw15-results.
+    The calendar looked for gw16-results, so the post stayed due after it went out."""
+    saved_as = cp.PostSpec("results", 15, "", "", [], [], []).post_id
+    assert run.post_id("results", 16) == saved_as == "gw15-results"
+    assert run.post_id("captain", 16) == cp.PostSpec("captain", 16, "", "", [], [], []).post_id == "gw16-captain"
+    due = lambda posted: run.due_slots(at(15), DEADLINE, 16, posted, decision_exists=False, prev_finished=True)
+    assert due(set()) == due({"gw14-results", "gw16-results"}) == ["results"]
+    assert due({saved_as}) == []
+
+
+@pytest.mark.parametrize("slot, recorded", [("results", False), ("avoid", True)])
+def test_results_without_a_score_yet_is_tried_again(tmp_path, monkeypatch, tbl, slot, recorded):
+    """The snapshot says a gameweek is finished a few minutes before its score is
+    published, so "no data" must not cancel the results post. Other slots do skip."""
+    monkeypatch.setattr(run, "POSTED", tmp_path / "posted.json")
+    monkeypatch.setattr(run, "CONFIG", tmp_path / "config.json")
+    monkeypatch.setattr(run, "latest_events", lambda: pd.DataFrame(
+        {"gw": [15, 16], "deadline_time": [pd.Timestamp(at(12)), pd.Timestamp(DEADLINE)], "finished": [True, False]}))
+    monkeypatch.setattr(run, "load_decisions", dict)
+    monkeypatch.setattr(run, "load_table", lambda name: None)
+    monkeypatch.setattr(run.cp, "player_table", lambda *a: tbl)
+    monkeypatch.setattr(run, "claude_writer", lambda: None)
+    monkeypatch.setattr(run, "due_slots", lambda *a: [slot])
+    monkeypatch.setattr(run, "build", lambda *a: None)
+    assert run.run(now=at(15)) == []
+    data = run.load_json(run.POSTED, {})
+    assert data.keys() == ({f"gw16-{slot}"} if recorded else set())
 
 
 def test_nothing_after_the_deadline():
