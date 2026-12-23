@@ -85,6 +85,14 @@ Method: TikTok's public [#fplteam](https://www.tiktok.com/tag/fplteam) page, fir
 
 What we borrow is the structure, never a creator's artwork, face or wording.
 
+## 7. Repeating a format without wearing it out (2026-12-23)
+
+- **Liking rises with exposure, then falls.** A 2017 meta-analysis of 268 curves found an inverted U ([summary](https://www.simplypsychology.org/mere-exposure-effect.htm)).
+- **Semi-familiar beats both extremes.** People rated semi-familiar pictures higher than very familiar or very new ones ([study](https://pmc.ncbi.nlm.nih.gov/articles/PMC9233633/)).
+- **Changing only the look works best on people who aren't thinking hard about the ad**; changing the substance works best on those who are ([Schumann, Petty and Clemons 1990](https://ideas.repec.org/a/oup/jconrs/v17y1990i2p192-202.html)). Someone scrolling past is the first kind, a follower who plays FPL the second. The styles vary the look, the numbers vary the substance.
+
+None of this was measured on social media posts like ours.
+
 ## Sources
 
 - TikTok pages read Dec 9, 2026: [#fpl](https://www.tiktok.com/tag/fpl), [#fplforfeit](https://www.tiktok.com/tag/fplforfeit), [@cantwinfpl](https://www.tiktok.com/@cantwinfpl), [@fplmate](https://www.tiktok.com/@fplmate), [@fplfocal](https://www.tiktok.com/@fplfocal)

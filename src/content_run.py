@@ -4,6 +4,8 @@
     python src/content_run.py --dry-run       make them into content_out/, post nothing
     python src/content_run.py --slot captain --dry-run     one slot now, whatever the day
     python src/content_run.py --approve gw16-results       post one that waited for approval
+    python src/content_run.py --again gw17-avoid --to tiktok   make a post again with today's
+                                              slides and send it (tiktok, instagram or both)
 
 Runs in .github/workflows/content.yml after the daily data job. The weekly
 calendar (days before the gameweek deadline), copied from what works on FPL
@@ -294,6 +296,41 @@ def approve(post_id: str) -> None:
     path.unlink()
 
 
+def again(post_ids: list[str], platforms: list[str], dry_run: bool = False) -> None:
+    """Make posts again with the current design and numbers, and send them, whatever
+    posted.json says. For replacing a post: Instagram's old one has to be deleted by
+    hand first (our token has no delete permission), and its new id replaces the old.
+
+    Avoid, targets and captain can only be remade for the coming gameweek: the
+    prediction tables have moved on from earlier ones."""
+    players = load_table("players")
+    tbl = cp.player_table(load_table("xp_components"), players, load_table("teams"), load_table("prices"))
+    names, decisions, config = dict(zip(players["player_code"], players["web_name"])), load_decisions(), load_json(CONFIG, {})
+    specs = []
+    for pid in post_ids:                      # check all of them before sending any
+        label, _, slot = pid.partition("-")
+        gw = int(label.removeprefix("gw"))
+        if slot in ("avoid", "targets", "captain") and gw != tbl.attrs["gw"]:
+            raise SystemExit(f"{pid}: can't be remade, the predictions are now for GW{tbl.attrs['gw']}")
+        spec = build(slot, gw + 1 if slot == "results" else gw, tbl, decisions, config, names)
+        if spec is None or spec.post_id != pid:
+            raise SystemExit(f"{pid}: nothing to post")
+        specs.append(spec)
+    before = load_json(POSTED, {})
+    for spec in specs:
+        text = write_text(spec, claude_writer())
+        slides = make(spec, text, decisions.get(spec.gw) if spec.slot == "ai_team" else None)
+        print(f"{spec.post_id}: made again")
+        if dry_run:
+            continue
+        for platform in platforms:
+            {"instagram": to_instagram, "tiktok": to_tiktok}[platform](spec, text, slides)
+        if spec.post_id not in before:        # sent early: its scheduled post still goes out as planned
+            data = load_json(POSTED, {})
+            data.pop(spec.post_id, None)
+            POSTED.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true", help="make the slides, post nothing")
@@ -301,9 +338,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--approve", metavar="POST_ID", help="publish a post that waited for approval")
     ap.add_argument("--early-ai-team", action="store_true",
                     help="post the AI's team from the early pick (fallback when the final run failed)")
+    ap.add_argument("--again", nargs="+", metavar="POST_ID", help="make these posts again and send them")
+    ap.add_argument("--to", nargs="+", choices=["instagram", "tiktok"], default=["tiktok"], help="with --again")
     args = ap.parse_args(argv)
     if args.approve:
         approve(args.approve)
+    elif args.again:
+        again(args.again, args.to, args.dry_run)
     else:
         run(dry_run=args.dry_run, slot=args.slot, early_ai_team=args.early_ai_team)
 

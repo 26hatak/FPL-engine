@@ -2,6 +2,23 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-23 (content): five rotating styles, and sending a post again
+
+**Why:** the owner liked the new slides but didn't want every week to look the same: familiar enough to recognise, varied enough not to feel like the same post.
+
+**What the research supports** (`docs/social/research.md`, section 7): keep the cues people recognise, change the surface.
+- **Never changes:** typeface, shirts and name plates, amber for the captain and for us, one colour family per kind of post, the last slide's offer.
+- **Rotates together, as five styles** (`content_slides.STYLES`): stripes, checks, sash, halves, night. Each has its own background pattern and shade, and its own layout for the squad, rankings, comparisons and covers. Titles rotate too.
+- **Order** (`content_decks.style_number`): (slot + gameweek) mod 5. The week's five posts all differ, a kind of post repeats its look after five gameweeks, and in Instagram's three-wide grid no post touches its own style beside or above.
+
+**Not known yet:** whether it helps here. The studies are about ads, music and pictures in a lab, not FPL carousels. To check later: views per style from the platforms' own stats, after at least one full five-week round.
+
+**Send again:** `content_run.py --again gw17-avoid --to tiktok` (also in the workflow form) remakes a post with today's slides. It was needed because the old TikToks were never posted. Avoid, targets and captain can only be remade for the coming gameweek. A post sent before its slot still goes out on schedule. Our Instagram token has no delete permission (`instagram_manage_contents`), so an old post is deleted by hand in the app.
+
+**Trying a branch:** starting the content workflow by hand from a branch now runs that branch's code and doesn't touch `posted.json`.
+
+**Checks:** 345 numbers and names on the GW15-17 decks recomputed straight from the published tables, 0 differences. Every deck is drawn in every style and size with long names in the tests.
+
 ## 2026-12-23 (content): the squad is the cover, and slides drawn as web pages
 
 **Why:** the owner wanted posts that look better, with the squad shown when the team is announced. The old team post opened with a headline (text and up to three faces), and then gave each starter his own slide. On TikTok's #fplteam page most covers show a full pitch (`docs/social/research.md`, section 6).

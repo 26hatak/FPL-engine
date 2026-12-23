@@ -136,9 +136,9 @@ def test_avoid_leaves_out_a_player_just_back_from_injury(tbl, capsys):
 def test_captain_title_names_the_popular_player_only_when_he_is_not_first(tbl):
     spec = cp.best_captain(tbl)
     popular(tbl, 101)
-    assert cd.deck_for(spec, tbl)["slides"][0]["title"][1] == "Not P101"
+    assert cd.deck_for(spec, tbl)["slides"][0]["title"][-1] == "Not P101"
     popular(tbl, 115, owned=90.0)
-    assert cd.deck_for(spec, tbl)["slides"][0]["title"][1] == "Who gets it?"
+    assert cd.deck_for(spec, tbl)["slides"][0]["title"][-1] == "Who gets it?"
 
 
 def test_numbers_get_a_second_decimal_only_to_break_a_false_tie():
@@ -154,6 +154,54 @@ def test_writers_hook_goes_on_a_headline_cover_only(tbl):
     assert cd.with_hook(deck, "x" * (cd.MAX_HOOK_TITLE + 1), "default") is deck
     squad = team(tbl)[1]
     assert cd.with_hook(squad, "Short", "default") is squad
+
+
+def test_styles_rotate_without_neighbours():
+    """In posting order: no post shares its style with the ones 1-3 before it (3 before is
+    the post below it in Instagram's grid), and each slot waits five gameweeks to repeat."""
+    seq = [cd.style_number(s, gw) for gw in range(1, 39) for s in cd.ORDER]
+    for back in (1, 2, 3, 5):
+        assert all(a != b for a, b in zip(seq, seq[back:]))
+    assert set(seq) == set(range(5)) and list(sl.STYLES) == cd.STYLE_NAMES
+    for titles in (cd.TEAM_TITLES, cd.RESULT_TITLES, cd.AVOID_TITLES, cd.CAPTAIN_TITLES, cd.ARMBAND_TITLES,
+                   cd.TARGET_TITLES, cd.END_TITLES):
+        assert len(titles) == 5
+
+
+@pytest.fixture
+def resend(tmp_path, monkeypatch, tbl):
+    sent = []
+    monkeypatch.setattr(run, "POSTED", tmp_path / "posted.json")
+    monkeypatch.setattr(run, "CONFIG", tmp_path / "config.json")
+    run.POSTED.write_text(json.dumps({"gw16-avoid": {"instagram": "OLD", "tiktok": "sent to phone"}}))
+    monkeypatch.setattr(run, "load_table", lambda name: pd.DataFrame({"player_code": [1], "web_name": ["x"]}))
+    monkeypatch.setattr(run, "load_decisions", dict)
+    monkeypatch.setattr(run.cp, "player_table", lambda *a: tbl)
+    monkeypatch.setattr(run, "claude_writer", lambda: None)
+    monkeypatch.setattr(run, "make", lambda *a: {"tiktok": [], "instagram": []})
+    for name in ("instagram", "tiktok"):
+        monkeypatch.setattr(run, f"to_{name}", lambda spec, text, slides, name=name: (
+            sent.append((spec.post_id, name)), run.record(run.POSTED, spec.post_id, name, "NEW")))
+    popular(tbl, 108)
+    return sent
+
+
+def test_again_sends_a_post_that_already_went_out(resend):
+    run.again(["gw16-avoid"], ["instagram"])
+    assert resend == [("gw16-avoid", "instagram")]
+    assert run.load_json(run.POSTED, {})["gw16-avoid"]["instagram"] == "NEW"
+
+
+def test_again_does_not_cancel_a_scheduled_post(resend):
+    run.again(["gw16-captain"], ["tiktok"])
+    assert resend == [("gw16-captain", "tiktok")]
+    assert "gw16-captain" not in run.load_json(run.POSTED, {})
+
+
+def test_again_refuses_old_predictions_before_sending_anything(resend):
+    with pytest.raises(SystemExit, match="can't be remade"):
+        run.again(["gw16-avoid", "gw15-captain"], ["tiktok"])
+    assert resend == []
 
 
 def test_deck_survives_the_approval_queue(tbl):
@@ -172,6 +220,7 @@ def making(tmp_path, monkeypatch, tbl):
     monkeypatch.setattr(run, "web_photos", lambda cache: None)
     monkeypatch.setattr(run, "render_slides", lambda *a: ["old"])
     popular(tbl, 108)
+    monkeypatch.setattr(cd, "style_number", lambda slot, gw: 0)
     spec = cp.avoid_popular(tbl)
     spec.deck = cd.deck_for(spec, tbl)
 
@@ -228,9 +277,11 @@ def cutout(code):
 
 @needs_browser
 @pytest.mark.parametrize("platform,size", [("instagram", (1080, 1350)), ("tiktok", (1080, 1920))])
-@pytest.mark.parametrize("photos", [None, cutout])
-def test_every_deck_fits(tmp_path, tbl, platform, size, photos):
-    """Long names, five defenders, a double gameweek, with and without photos."""
+@pytest.mark.parametrize("k", range(5), ids=cd.STYLE_NAMES)
+def test_every_deck_fits_in_every_style(tmp_path, tbl, monkeypatch, platform, size, k):
+    """Long names, five defenders, a double gameweek, a two-digit gameweek, four bars;
+    half the players have a photo."""
+    monkeypatch.setattr(cd, "style_number", lambda slot, gw: k)
     tbl["name"] = [LONG[k % 5] for k in range(15)]
     tbl.loc[104, "fixture"] = "MUN (H) + NFO (A)"
     for code in (108, 109, 110):
@@ -239,7 +290,8 @@ def test_every_deck_fits(tmp_path, tbl, platform, size, photos):
     decks = [team(tbl)[1], cd.deck_for(spec, tbl, gw_row=row, picks=picks, creators=creators)]
     decks += [cd.deck_for(s, tbl) for s in (cp.avoid_popular(tbl), cp.best_captain(tbl), cp.transfer_targets(tbl))]
     for deck in decks:
-        paths = sl.render_deck(deck, tmp_path, platform, photos)       # raises LayoutError if anything doesn't fit
+        assert deck["style"] == cd.STYLE_NAMES[k]
+        paths = sl.render_deck(deck, tmp_path, platform, cutout)       # raises LayoutError if anything doesn't fit
         assert len(paths) == len(deck["slides"]) <= 10
         assert all(Image.open(p).size == size for p in paths)
 

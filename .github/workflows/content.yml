@@ -23,6 +23,15 @@ on:
         description: "Make the slides only, post nothing"
         type: boolean
         default: false
+      again:
+        description: "Posts to make again and send, e.g. gw17-avoid gw16-results"
+        required: false
+        default: ""
+      to:
+        description: "With 'again': where to send them"
+        type: choice
+        options: [tiktok, instagram, instagram tiktok]
+        default: tiktok
   workflow_call:               # deadline.yml, right after the final decision
     inputs:
       early_ai_team:
@@ -45,7 +54,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main            # the data job pushed new commits after this run was queued
+          # main as it is now (the data job pushed new commits after this run was queued).
+          # Started by hand from another branch, that branch: a way to try one before merging.
+          ref: ${{ github.ref == 'refs/heads/main' && 'main' || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -59,6 +70,8 @@ jobs:
           SLOT: ${{ inputs.slot }}
           DRY_RUN: ${{ inputs.dry_run }}
           EARLY_AI_TEAM: ${{ inputs.early_ai_team }}
+          AGAIN: ${{ inputs.again }}
+          TO: ${{ inputs.to }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -69,6 +82,11 @@ jobs:
           [ -n "$SLOT" ] && args+=(--slot "$SLOT")
           [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
           [ "$EARLY_AI_TEAM" = "true" ] && args+=(--early-ai-team)
+          if [ -n "$AGAIN" ]; then
+            read -ra ids <<< "$AGAIN"; read -ra to <<< "$TO"
+            for id in "${ids[@]}"; do [[ "$id" =~ ^gw[0-9]+-[a-z_]+$ ]] || { echo "bad post id: $id"; exit 1; }; done
+            args+=(--again "${ids[@]}" --to "${to[@]}")
+          fi
           python src/content_run.py "${args[@]}"
       - name: Keep the slides from this run
         if: always()
@@ -79,7 +97,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Commit what was posted
-        if: always()          # also after a failure: forgetting what went out would post it twice
+        if: always() && github.ref == 'refs/heads/main'
+        # Also after a failure: forgetting what went out would post it twice. Not from another
+        # branch: posted.json lives on main.
         run: |
           git config user.name "content-bot"
           git config user.email "actions@users.noreply.github.com"
