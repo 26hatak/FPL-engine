@@ -36,8 +36,10 @@ import requests
 import content_posts as cp
 import content_publish as pub
 from app_data import load_table
+from content_decks import deck_for, with_hook
 from content_pitch import ai_team_pitch
 from content_render import render_slides, web_photos
+from content_slides import render_deck
 from content_script import caption, claude_writer, write_text
 from content_sounds import claude_researcher, sound_note, weekly_sounds
 from model_team import load_decisions, latest_events
@@ -125,32 +127,57 @@ def creator_points(creators: list[dict], gw: int) -> list[dict]:
     return out
 
 
-def build(slot: str, gw: int, tbl, decisions: dict, config: dict) -> cp.PostSpec | None:
+def build(slot: str, gw: int, tbl, decisions: dict, config: dict, names: dict | None = None) -> cp.PostSpec | None:
+    """The slot's numbers and its slides (spec.deck), or None when there's nothing to post."""
+    more = {}
     if slot == "avoid":
-        return cp.avoid_popular(tbl)
-    if slot == "targets":
-        return cp.transfer_targets(tbl)
-    if slot == "captain":
-        return cp.best_captain(tbl)
-    if slot == "ai_team":
-        return cp.ai_team(decisions[gw], tbl) if gw in decisions else None
-    if slot == "results":
+        spec = cp.avoid_popular(tbl)
+    elif slot == "targets":
+        spec = cp.transfer_targets(tbl)
+    elif slot == "captain":
+        spec = cp.best_captain(tbl)
+    elif slot == "ai_team":
+        spec = cp.ai_team(decisions[gw], tbl) if gw in decisions else None
+        more = {"decision": decisions.get(gw)}
+    elif slot == "results":
         mt = load_table("model_team_gw")
         rows = mt[mt["gw"] == gw - 1]
         if rows.empty:
             return None
         creators = creator_points(config.get("creators", []), gw - 1)
-        return cp.results(rows.iloc[0].to_dict(), load_table("track_record"), creators)
-    raise ValueError(slot)
+        gw_row = rows.iloc[0].to_dict()
+        spec = cp.results(gw_row, load_table("track_record"), creators)
+        more = {"gw_row": gw_row, "picks": load_table("model_team_picks"), "creators": creators}
+    else:
+        raise ValueError(slot)
+    if spec is not None:
+        try:
+            spec.deck = deck_for(spec, tbl, names=names, **more)
+        except Exception as e:       # noqa: BLE001  the post still goes out, with the old slides
+            print(f"  deck: not made, using the old slides ({type(e).__name__}: {e})")
+    return spec
 
 
 def make(spec: cp.PostSpec, text: dict, decision: dict | None = None) -> dict[str, list[Path]]:
     """Slides for both platforms, with player photos (cached in content_out/photos).
-    The AI's-team post (given its `decision`) adds the website's pitch as slide 2.
+
+    Tries, in order: the deck with the writer's hook on the cover, the deck with its
+    own titles, and the old Pillow slides. So a hook that doesn't fit, or a missing
+    browser, never stops a post, and a slide with cut-off text is never sent.
     Slides, not video, on purpose: photo-mode slideshows are what FPL accounts post, and
     content_render.render_video is there for a post that ever needs motion."""
     folder = OUT / spec.post_id
     photos = web_photos(OUT / "photos")
+    if spec.deck:
+        hooked = with_hook(spec.deck, text["hook"], spec.hook)
+        for deck in [spec.deck] if hooked is spec.deck else [hooked, spec.deck]:
+            try:
+                return {p: render_deck(deck, folder, p, photos) for p in ("tiktok", "instagram")}
+            except Exception as e:   # noqa: BLE001
+                print(f"  slides: {type(e).__name__}: {e}")
+        print("  slides: using the old ones")
+        for left in folder.glob("*.jpg"):       # half a deck must not mix with the old slides
+            left.unlink()
     pitch = ai_team_pitch(decision) if decision else None
     return {p: render_slides(spec, text, folder, p, photos, pitch) for p in ("tiktok", "instagram")}
 
@@ -218,12 +245,14 @@ def run(dry_run: bool = False, slot: str | None = None, now: datetime | None = N
     if not slots:
         print(f"GW{gw}: nothing due ({(deadline - now).total_seconds() / 86400:.1f} days to the deadline)")
         return []
-    tbl = cp.player_table(load_table("xp_components"), load_table("players"), load_table("teams"),
-                          load_table("prices"))
+    players = load_table("players")
+    tbl = cp.player_table(load_table("xp_components"), players, load_table("teams"), load_table("prices"))
+    # Names by code, for a player who was sold and has since left the league.
+    names = {} if players is None else dict(zip(players["player_code"], players["web_name"]))
     writer = claude_writer()
     made, failures = [], []
     for s in slots:
-        spec = build(s, gw, tbl, decisions, config)
+        spec = build(s, gw, tbl, decisions, config, names)
         if spec is None:
             print(f"{s}: nothing to post")
             # Not for results: the snapshot says a gameweek is finished a few minutes before

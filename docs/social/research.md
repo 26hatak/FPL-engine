@@ -74,6 +74,17 @@ Rules for it:
 - **TikTok:** the official Content Posting API **makes posts from an app that hasn't passed TikTok's audit private-only** (`SELF_ONLY`), and the account must itself be private. Public auto-posting needs the audit (TikTok reviews the app; takes weeks, not guaranteed for a one-person app). Until then: the video is generated automatically and sent to your phone; posting it is one tap.
 - **Not doing:** logging in with a browser and clicking "post" on your behalf. Both platforms detect it and ban accounts for it.
 
+## 6. What the covers look like (2026-12-23, GW17 week)
+
+Method: TikTok's public [#fplteam](https://www.tiktok.com/tag/fplteam) page, first three rows. TikTok didn't load the videos on CantWinFPL's profile, so there are no view counts from this day.
+
+- **The pitch is the cover.** Most covers show a green pitch, often with players in formation, even behind a talking face.
+- **UnclearFPL is the closest match to this account:** no face, a full squad graphic with a title on top and the bench underneath.
+- **Purple, mint and green everywhere.** Navy, amber and flat colours are how a post is recognised as ours.
+- CantWinFPL is at 74.1K followers (68.6K on Dec 9).
+
+What we borrow is the structure, never a creator's artwork, face or wording.
+
 ## Sources
 
 - TikTok pages read Dec 9, 2026: [#fpl](https://www.tiktok.com/tag/fpl), [#fplforfeit](https://www.tiktok.com/tag/fplforfeit), [@cantwinfpl](https://www.tiktok.com/@cantwinfpl), [@fplmate](https://www.tiktok.com/@fplmate), [@fplfocal](https://www.tiktok.com/@fplfocal)

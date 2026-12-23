@@ -30,6 +30,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      # Headless Chromium to draw the slides (src/content_slides.py), as in content.yml.
+      - run: pip install playwright && python -m playwright install --with-deps chromium
       - name: Publish the approved post
         env:
           GH_TOKEN: ${{ github.token }}

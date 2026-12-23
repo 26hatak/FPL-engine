@@ -2,6 +2,28 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-23 (content): the squad is the cover, and slides drawn as web pages
+
+**Why:** the owner wanted posts that look better, with the squad shown when the team is announced. The old team post opened with a headline (text and up to three faces), and then gave each starter his own slide. On TikTok's #fplteam page most covers show a full pitch (`docs/social/research.md`, section 6).
+
+**What:**
+- `src/content_decks.py`: PostSpec + tables → a deck (plain data: which slides, which numbers). Players come from the spec's rows or the model team's decision, never picked again.
+- `src/content_slides.py`: a deck → JPEGs, drawn as HTML in headless Chromium. Player photos as before; without one, a drawn shirt in the club's colours.
+- **Shorter posts:** team = squad on the pitch, transfer(s), why this captain, end (was up to 14 slides). Results = the same pitch with real points, AI against average and best (or creators), top three, end. Avoid = cover, one comparison per player, end. Captain = 2 slides, targets = 3.
+- One flat colour per kind of post: grass, red, amber, navy.
+
+**A slide that doesn't fit is never posted:** the page checks itself for cut-off, overlapping or unsafe-area text and raises `LayoutError`. `content_run.make` then tries the deck without the writer's hook, and last the old Pillow slides (`content_render.py`, kept for this). A missing browser takes the same path.
+
+**The writer's hook** only appears on headline covers (avoid, targets), and only up to 32 characters. The other covers carry a number or the squad.
+
+**Avoid post, wrong pick:** GW17's post went out on Dec 23 leading with João Pedro (24% owned, 2.0 points over 6 gameweeks). FPL lists him as fit, but the model gave him a 20% chance to play, probably because it still sees the weeks he missed. `content_posts.likely_returning` now leaves out anyone fit with under 40% to play. It's a guard on the post, not a fix: the model's minutes for returning players are still too low, and the website's Picks page ("overrated") still shows him.
+
+**Decimals:** a ranking shows two decimals when one would give a false tie (GW16 captain: 5.38 and 5.35).
+
+**Approval posts:** the deck is saved with the queued post, so the approved slides are the ones the issue showed. `content-approve.yml` now installs Chromium too.
+
+**Tests:** new `tests/test_content_decks.py` (25). The five that draw need a browser and are skipped in the data job, which has none.
+
 ## 2026-12-15 (content): run every 3 hours, and survive one platform failing
 
 - **What happened:** GW16's "avoid" post was due on Dec 16 (03:10 UTC). Instagram refused it with a 400, and the crash also stopped the TikTok hand-off. The reason wasn't in the log: `raise_for_status()` reports only "400 Bad Request", and Instagram explains itself in the reply's body.

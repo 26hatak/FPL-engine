@@ -50,7 +50,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      # Headless Chromium to snip the website's pitch for the AI's-team post (src/content_pitch.py).
+      # Headless Chromium to draw the slides (src/content_slides.py).
       # Only here, not in requirements.txt: the hosted website doesn't need a browser.
       - run: pip install playwright && python -m playwright install --with-deps chromium
       - name: Make and post

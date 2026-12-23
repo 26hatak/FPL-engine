@@ -49,6 +49,7 @@ class PostSpec:
     names: list[str]             # every name / club the post may say
     names_creator: bool = False  # names a real FPL creator -> needs approval at first
     extra: dict = field(default_factory=dict)
+    deck: dict | None = None     # the slides, as data (content_decks.py); None draws the old Pillow slides
 
     @property
     def post_id(self) -> str:
@@ -72,8 +73,9 @@ def hashtags(gw: int, platform: str) -> list[str]:
 def player_table(xpc: pd.DataFrame, players: pd.DataFrame, teams: pd.DataFrame,
                  prices: pd.DataFrame) -> pd.DataFrame:
     """One row per player: name, club, position, price (£m), owned (%), xp_gw (next
-    gameweek), xp6 (next 6 summed), fixture ("BBB (H)", "no match" in a blank),
-    status (FPL's a/d/i/s/u) and news.
+    gameweek), xp6 (next 6 summed), p_play (his chance of playing the next one, 1 if
+    the table doesn't say), fixture ("BBB (H)", "no match" in a blank), status
+    (FPL's a/d/i/s/u) and news.
 
     The next gameweek is the first one in xpc (xp_components holds the coming 6)."""
     gw = int(xpc["gw"].min())
@@ -91,6 +93,7 @@ def player_table(xpc: pd.DataFrame, players: pd.DataFrame, teams: pd.DataFrame,
         "position": first["position"],
         "club": first["team_code"].map(clubs),
         "xp_gw": first["xp"],
+        "p_play": first["p_play"].astype(float) if "p_play" in first else 1.0,
         "xp6": window.groupby("player_code")["xp"].sum(),
         "fixture": [label(o, h) for o, h in zip(first["opponent"], first["home"])],
     })
@@ -141,14 +144,27 @@ def better_alternatives(tbl: pd.DataFrame, min_owned: float = 15.0, min_gap: flo
     return out.sort_values("gap", ascending=False, kind="stable")
 
 
+def likely_returning(tbl: pd.DataFrame, max_play: float = 0.4) -> pd.Series:
+    """Players FPL calls fit (status a) whom the model gives under max_play to play.
+    For a popular player that usually means he's just back from an injury and the
+    model still sees the weeks he missed, so "avoid him" would be wrong (João Pedro,
+    GW17: 24% owned, 20% to play, 2.0 points over 6 gameweeks)."""
+    return (tbl["status"] == "a") & (tbl["p_play"] < max_play)
+
+
 def avoid_popular(tbl: pd.DataFrame, min_owned: float = 15.0, n: int = 3,
                   min_gap: float = 2.0, price_slack: float = 0.5) -> PostSpec | None:
     """The n biggest better_alternatives gaps, as a post: popular players the
     model rates well below someone at the same position who costs no more than
-    £0.5m extra. Doubtful ones show FPL's news. None when nobody qualifies (the
+    £0.5m extra. Doubtful ones show FPL's news. Players who look like they're just
+    back from injury are left out (likely_returning). None when nobody qualifies (the
     slot is skipped)."""
     gw = tbl.attrs["gw"]
-    better = better_alternatives(tbl, min_owned, min_gap, price_slack).head(n)
+    better = better_alternatives(tbl, min_owned, min_gap, price_slack)
+    back = likely_returning(tbl).reindex(better.index)
+    for code in better.index[back]:
+        print(f"  avoid: left out {tbl.loc[code, 'name']} (fit, but only {tbl.loc[code, 'p_play']:.0%} to play: just back?)")
+    better = better[~back].head(n)
     if better.empty:
         return None
     picks = [(r.gap, tbl.loc[r.Index], tbl.loc[r.alt_code]) for r in better.itertuples()]
