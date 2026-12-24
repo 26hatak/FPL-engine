@@ -168,6 +168,13 @@ def test_styles_rotate_without_neighbours():
         assert len(titles) == 5
 
 
+def test_tiktok_text_stays_inside_the_profile_grid_crop():
+    """TikTok's grid shows the middle 3:4 of a slide; the headline was cropped at the top once."""
+    w, h, (top, _, bottom, _) = sl.FORMATS["tiktok"]
+    hidden = (h - w * 4 / 3) / 2
+    assert top >= hidden + 30 and bottom >= hidden + 30
+
+
 @pytest.fixture
 def resend(tmp_path, monkeypatch, tbl):
     sent = []

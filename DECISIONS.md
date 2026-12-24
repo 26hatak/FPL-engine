@@ -2,6 +2,10 @@
 
 What was tried, why, and what happened, with real numbers. Newest first.
 
+## 2026-12-24 (content): TikTok slides start lower
+
+**Rule: on TikTok, keep all text at least 270px from the top** (was 150). The owner saw the top of the slides cropped. Most likely cause: the profile grid shows only the middle 3:4 of a 9:16 slide, which hides the first 240px, and the app's tabs sit up there too. Set in `content_slides.FORMATS`; every slide is checked against it before it's sent, and a test keeps the margin outside the crop. Instagram's slides are 4:5 and didn't change.
+
 ## 2026-12-23 (content): five rotating styles, and sending a post again
 
 **Why:** the owner liked the new slides but didn't want every week to look the same: familiar enough to recognise, varied enough not to feel like the same post.

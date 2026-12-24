@@ -42,8 +42,11 @@ class LayoutError(RuntimeError):
     """A slide's text is cut off, overlapping or outside the safe area."""
 
 
-# size, then the safe area as top/right/bottom/left. TikTok's buttons and caption cover the rest.
-FORMATS = {"instagram": (1080, 1350, (56, 48, 48, 48)), "tiktok": (1080, 1920, (150, 128, 390, 48))}
+# size, then the safe area as top/right/bottom/left. Nothing but background goes outside it.
+# TikTok: its buttons and caption cover the right and bottom. Keep the top at 270 or more:
+# the profile grid shows only the middle 3:4 of a slide (from y=240), and the app's own tabs
+# sit on the top. At 150 the headline was cropped (owner, 2026-12-24).
+FORMATS = {"instagram": (1080, 1350, (56, 48, 48, 48)), "tiktok": (1080, 1920, (270, 128, 390, 48))}
 
 # body, sleeves, stripe (or None), trim. Plain colours: no crests, sponsors or logos.
 KITS = {
@@ -286,9 +289,9 @@ h2{font:400 88px/1.12 H;white-space:nowrap;overflow:hidden}
 .ink .col{background:rgba(150,175,230,.2)}.ink .us .col{background:var(--amber)}
 .cols .vs:nth-last-child(n+4) .col b,.cols .vs:nth-last-child(n+4)~.vs .col b{font-size:104px}
 footer{font-size:29px;line-height:1.35;opacity:.92}
-.instagram .tile:has(.note) .fig{height:106px}.instagram .note{line-height:27px}
+.tile:has(.note) .fig{height:106px}.note{line-height:27px}
 .stack:has(.rk:nth-child(4)){gap:16px;margin:22px 0 16px}.stack:has(.rk:nth-child(4)) .rk{padding-top:8px;padding-bottom:8px}.stack:has(.rk:nth-child(4)) .fig{height:150px}
-.tiktok .tile{width:176px}.tiktok h1{font-size:128px}.tiktok.squad h1{font-size:106px}.tiktok.lineup h1,.tiktok.end h1{font-size:184px}.tiktok .tile .fig{height:122px}
+.tiktok .tile{width:176px}.tiktok h1{font-size:128px}.tiktok.squad h1{font-size:106px}.tiktok.lineup h1,.tiktok.end h1{font-size:184px}
 .tiktok .bench .fig{height:70px}.tiktok .podium .fig{height:230px}.tiktok .podium .first .fig{height:290px}.tiktok .spotlight .first{grid-template-columns:260px 1fr auto}.tiktok .spotlight .first .fig{height:250px}.tiktok .spotlight .rk:not(.first){grid-template-columns:1fr auto}.tiktok .rung{grid-template-columns:200px 1fr auto}.tiktok .big{grid-template-columns:220px 1fr auto}.tiktok .big .fig{height:230px}.tiktok .rk{grid-template-columns:160px 1fr auto}
 """
 
