@@ -87,10 +87,10 @@
   "tiktok": "sent to phone"
  },
  "gw19-targets": {
-  "at": "2026-12-30T15:12:17+00:00",
+  "at": "2026-12-30T17:11:21+00:00",
   "failed": [
-   "instagram",
-   "tiktok"
-  ]
+   "instagram"
+  ],
+  "tiktok": "sent to phone"
  }
 }
