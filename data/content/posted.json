@@ -81,13 +81,20 @@
   ],
   "tiktok": "sent to phone"
  },
+ "gw18-results": {
+  "at": "2026-12-31T15:32:34+00:00",
+  "failed": [
+   "instagram"
+  ],
+  "tiktok": "sent to phone"
+ },
  "gw18-targets": {
   "at": "2026-12-27T06:03:28+00:00",
   "instagram": "18050282807838947",
   "tiktok": "sent to phone"
  },
  "gw19-captain": {
-  "at": "2026-12-31T06:53:33+00:00",
+  "at": "2026-12-31T15:31:51+00:00",
   "failed": [
    "instagram"
   ],
