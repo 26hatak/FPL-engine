@@ -1,6 +1,6 @@
 {
  "gw": 19,
- "decided_at": "2026-12-31T15:30:01+00:00",
+ "decided_at": "2027-01-01T15:02:00+00:00",
  "deadline": "2027-01-01T18:30:00+00:00",
  "wildcard": false,
  "squad": [
@@ -51,13 +51,13 @@
  ],
  "hits": 0,
  "free_transfers": 2,
- "bank": 7,
+ "bank": 8,
  "purchase_price": {
   "60307": 64,
   "141746": 118,
   "177815": 65,
   "201666": 64,
-  "219168": 91,
+  "219168": 90,
   "222531": 80,
   "226597": 82,
   "432720": 52,
@@ -184,6 +184,10 @@
    "gain": 1.37
   }
  ],
- "xp_as_of": "2026-12-31 15:16:00+00:00",
- "stage": "early"
+ "xp_as_of": "2027-01-01 15:00:00+00:00",
+ "revised": {
+  "first_decided_at": "2026-12-31T15:30:01+00:00",
+  "reason": "The final decision, 3 hours before the deadline, with the latest team news. The first one was a fallback in case this run failed."
+ },
+ "stage": "final"
 }
